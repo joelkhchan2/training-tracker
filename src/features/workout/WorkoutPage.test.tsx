@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import * as dndCore from '@dnd-kit/core'
 import { WorkoutPage } from './WorkoutPage'
+import { HOME_WORKOUT, HOME_WORKOUT_SESSION_TYPE } from '../../domain'
 import { useSessionStore } from './sessionStore'
 import { useRestTimer } from './restTimer'
 import { usePrefs } from '../settings/usePrefs'
@@ -979,6 +980,36 @@ describe('WorkoutPage — ad-hoc session', () => {
     expect(payload.session.program_week).toBeNull()
     expect(payload.session.session_type).toBe('Ad-hoc workout')
     expect(payload.progressionExercises).toEqual([])
+  })
+})
+
+describe('WorkoutPage — home workout template', () => {
+  it('shows the home title and saves as an off-program "Home workout" session', async () => {
+    useSessionStore.getState().startTemplate({
+      clientId: 'home-1',
+      startedAt: '2026-12-08T00:00:00.000Z',
+      sessionType: HOME_WORKOUT_SESSION_TYPE,
+      exercises: HOME_WORKOUT,
+    })
+    useSessionStore.getState().updateSet(0, 0, { reps: 20 })
+    vi.mocked(resolveExercisesByName).mockResolvedValueOnce(
+      Object.fromEntries(HOME_WORKOUT.map((e) => [e.exerciseName, `ex-${e.exerciseName}`])),
+    )
+    renderAtWorkout()
+
+    expect(screen.getByText('Home workout')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish workout' }))
+
+    await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1))
+    const [payload] = mockMutate.mock.calls[0]
+    expect(payload.adhoc).toBe(true)
+    expect(payload.session.session_type).toBe('Home workout')
+    expect(payload.session.program_variant).toBeNull()
+    expect(payload.progressionExercises).toEqual([])
+    // Reps carry forward to the later push-up sets (the existing auto-fill); the empty cards
+    // for the other exercises save nothing. Bodyweight sets are reps-only.
+    expect(payload.sets.map((x: { exercise_id: string; reps: number; set_number: number }) => [x.exercise_id, x.set_number, x.reps]))
+      .toEqual([['ex-Push-ups', 1, 20], ['ex-Push-ups', 2, 20], ['ex-Push-ups', 3, 20]])
   })
 })
 

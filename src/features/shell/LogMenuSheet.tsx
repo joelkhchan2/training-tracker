@@ -10,7 +10,7 @@ export interface LogMenuSheetProps {
   exclude?: Discipline | Discipline[]
 }
 
-/** Bottom sheet of "+ Log" options (Strength/Cardio/Climbing), gated by enabled disciplines.
+/** Bottom sheet of "+ Log" options (Strength/Home workout/Cardio/Climbing), gated by enabled disciplines.
  *  Shared between the Home-screen FAB (AppLayout) and the in-session header button on the
  *  full-screen Workout/Climbing/Cardio pages, so starting a second discipline mid-session
  *  (e.g. logging a lift while a climbing session is in progress) works the same everywhere —
@@ -24,7 +24,7 @@ export function LogMenuSheet({ open, onClose, exclude }: LogMenuSheetProps) {
       <div className="mx-auto w-full max-w-md space-y-2 rounded-t-2xl bg-surface p-4" onClick={(e) => e.stopPropagation()}>
         {options.map((opt) => (
           <button
-            key={opt.discipline}
+            key={opt.id}
             type="button"
             className="w-full rounded-xl border border-border bg-bg py-3 text-text"
             onClick={() => {
