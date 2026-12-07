@@ -14,7 +14,8 @@ import type { Cursor } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useProfile } from '../../data/profile'
 import { useActiveWorkout } from '../../data/queries'
-import { buildSavePlan, useSaveWorkout } from '../../data/mutations'
+import { buildSavePlan, planTrainingMaxBump, useSaveWorkout } from '../../data/mutations'
+import type { TrainingMaxUpdate } from '../../data/mutations'
 import type { WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { useLogClimbing } from '../../data/logClimbing'
@@ -213,20 +214,24 @@ export function ClimbingLogPage() {
     }
 
     // ONE snapshot at Save-press drives both the guard and the plan (they can never disagree).
-    let advance: { nextCursor: Cursor; lastAdvanceKey: string } | undefined
+    let advance: { nextCursor: Cursor; lastAdvanceKey: string; trainingMaxUpdates: TrainingMaxUpdate[] } | undefined
     if (programLinked && bundle) {
       const { program, cursor } = bundle
       const dayDiscipline = program.days[cursor.dayIndex]?.discipline ?? 'strength'
       if (dayDiscipline === 'climbing') {
         const plan = buildSavePlan(program, cursor)
-        advance = { nextCursor: plan.nextCursor, lastAdvanceKey: plan.lastAdvanceKey }
+        advance = {
+          nextCursor: plan.nextCursor,
+          lastAdvanceKey: plan.lastAdvanceKey,
+          trainingMaxUpdates: planTrainingMaxBump(program, cursor, bundle.trainingMaxes),
+        }
       }
       // else: cursor drifted onto a non-climbing day -> fall back to ad-hoc (log, no advance).
     }
 
     const clientId = ensureStarted()
     logClimbing.mutate(
-      { clientId, date, notes: notes.trim() || null, sends: payload, nextCursor: advance?.nextCursor, lastAdvanceKey: advance?.lastAdvanceKey },
+      { clientId, date, notes: notes.trim() || null, sends: payload, nextCursor: advance?.nextCursor, lastAdvanceKey: advance?.lastAdvanceKey, trainingMaxUpdates: advance?.trainingMaxUpdates },
       {
         onSuccess: (res) => {
           // Clear the persisted draft first so the next log starts blank and a killed-app-then-

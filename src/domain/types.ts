@@ -36,7 +36,12 @@ export type Scheme =
   | { type: 'timed'; sets: TimedSet[] }
 
 export type ProgressionRule =
-  | { type: 'cycle_tm_bump'; bumps: Record<string, number> }
+  /** Bumps each listed training max by its amount. By default the bump fires once, when the last
+   *  day of the cycle's final week is completed. `bumpAfterWeeks` (1-based week numbers) moves it:
+   *  the bump fires after completing the last day of each listed week instead, so a program can
+   *  progress every wave while still carrying a longer cycle (e.g. a 7-week cycle of two 3-week
+   *  waves plus a deload, `bumpAfterWeeks: [3, 6]`). An absent or empty list means "cycle end". */
+  | { type: 'cycle_tm_bump'; bumps: Record<string, number>; bumpAfterWeeks?: number[] }
   | { type: 'linear'; add: number; unit: Units; on: 'session' | 'week' }
   | { type: 'amrap_linear' }
 

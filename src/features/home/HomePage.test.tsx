@@ -268,7 +268,7 @@ describe('HomePage', () => {
     useActiveWorkout.mockReturnValue({ data: twoDay, isLoading: false })
     render(<HomePage />)
     fireEvent.click(screen.getByRole('button', { name: 'Skip day' }))
-    expect(advanceMutate).toHaveBeenCalledWith({ program: twoDay.program, cursor: twoDay.cursor })
+    expect(advanceMutate).toHaveBeenCalledWith({ program: twoDay.program, cursor: twoDay.cursor, trainingMaxes: twoDay.trainingMaxes })
   })
 
   it('picking a day sets the cursor dayIndex while preserving week/cycle', () => {

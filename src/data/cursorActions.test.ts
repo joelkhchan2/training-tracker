@@ -5,11 +5,11 @@ import { createElement, type ReactNode } from 'react'
 import { useAdvanceCursor, useSetCursorDay } from './cursorActions'
 import type { Program } from '../domain'
 
-const { update, eq, getUser } = vi.hoisted(() => ({ update: vi.fn(), eq: vi.fn(), getUser: vi.fn() }))
+const { update, eq, getUser, upsert } = vi.hoisted(() => ({ update: vi.fn(), eq: vi.fn(), getUser: vi.fn(), upsert: vi.fn() }))
 vi.mock('./supabase', () => ({
   getSupabase: () => ({
     auth: { getUser },
-    from: () => ({ update }),
+    from: () => ({ update, upsert }),
   }),
 }))
 
@@ -27,7 +27,8 @@ const program: Program = {
 }
 
 beforeEach(() => {
-  update.mockReset(); eq.mockReset(); getUser.mockReset()
+  update.mockReset(); eq.mockReset(); getUser.mockReset(); upsert.mockReset()
+  upsert.mockResolvedValue({ error: null })
   getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
   eq.mockResolvedValue({ error: null })
   update.mockReturnValue({ eq })
@@ -72,5 +73,41 @@ describe('useSetCursorDay', () => {
     await result.current.mutateAsync({ cursor: { dayIndex: 1, week: 1, cycle: 1 }, dayIndex: 0 })
     const payload = update.mock.calls[0][0]
     expect(payload).toHaveProperty('last_advance_key', null)
+  })
+})
+
+describe('useAdvanceCursor — training-max bump', () => {
+  // Two-day program, 1 week: skipping the last day completes the cycle.
+  const bumpProgram: Program = {
+    ...program,
+    progressionRule: { type: 'cycle_tm_bump', bumps: { squat: 10 } },
+  }
+
+  it('bumps the maxes when skipping the day that completes a cycle', async () => {
+    const { result } = renderHook(() => useAdvanceCursor(), { wrapper })
+    await result.current.mutateAsync({ program: bumpProgram, cursor: { dayIndex: 1, week: 1, cycle: 1 }, trainingMaxes: { squat: 300 } })
+    expect(update).toHaveBeenCalledWith({ cursor: { dayIndex: 0, week: 1, cycle: 2 }, last_advance_key: null })
+    expect(upsert).toHaveBeenCalledWith(
+      [{ user_id: 'user-1', key: 'squat', value: 310, prev_value: 300 }],
+      { onConflict: 'user_id,key' },
+    )
+  })
+
+  it('writes the cursor before the bump, and does not bump mid-cycle or without maxes', async () => {
+    const { result } = renderHook(() => useAdvanceCursor(), { wrapper })
+    await result.current.mutateAsync({ program: bumpProgram, cursor: { dayIndex: 0, week: 1, cycle: 1 }, trainingMaxes: { squat: 300 } })
+    await result.current.mutateAsync({ program: bumpProgram, cursor: { dayIndex: 1, week: 1, cycle: 1 } })
+    expect(upsert).not.toHaveBeenCalled()
+  })
+
+  it('does not fail the skip when the bump write fails (a retry would skip another day)', async () => {
+    upsert.mockResolvedValue({ error: new Error('rls') })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { result } = renderHook(() => useAdvanceCursor(), { wrapper })
+    await expect(
+      result.current.mutateAsync({ program: bumpProgram, cursor: { dayIndex: 1, week: 1, cycle: 1 }, trainingMaxes: { squat: 300 } }),
+    ).resolves.toBeUndefined()
+    expect(spy).toHaveBeenCalled()
+    spy.mockRestore()
   })
 })
