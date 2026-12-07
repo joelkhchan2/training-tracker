@@ -76,4 +76,35 @@ describe('LogMenuSheet', () => {
     expect(onClose).toHaveBeenCalled()
     expect(nav).not.toHaveBeenCalled()
   })
+
+  it('picking Home workout starts the home template as an off-program session', () => {
+    render(<LogMenuSheet open onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Home workout' }))
+    expect(nav).toHaveBeenCalledWith('/workout')
+    const s = useSessionStore.getState()
+    expect(s.status).toBe('active')
+    expect(s.adhoc).toBe(true)
+    expect(s.sessionType).toBe('Home workout')
+    expect(s.exercises.map((e) => [e.exerciseName, e.inputType, e.sets.length])).toEqual([
+      ['Push-ups', 'bodyweight', 3],
+      ['Chin-ups', 'bodyweight', 3],
+      ['Hanging Leg Raises', 'bodyweight', 3],
+      ['Side Plank', 'timed', 4],
+      ['Band Face Pull', 'bodyweight', 2],
+    ])
+  })
+
+  it('Home workout never wipes an in-progress session', () => {
+    useSessionStore.getState().startAdHoc({ clientId: 'c1', startedAt: '2026-12-08T00:00:00.000Z' })
+    useSessionStore.getState().addExercise({ exerciseName: 'Squat', kind: 'strength' })
+    render(<LogMenuSheet open onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Home workout' }))
+    expect(nav).toHaveBeenCalledWith('/')
+    expect(useSessionStore.getState().exercises.map((e) => e.exerciseName)).toEqual(['Squat'])
+  })
+
+  it('excluding strength also hides Home workout (they share one session)', () => {
+    render(<LogMenuSheet open onClose={vi.fn()} exclude="strength" />)
+    expect(screen.queryByRole('button', { name: 'Home workout' })).not.toBeInTheDocument()
+  })
 })

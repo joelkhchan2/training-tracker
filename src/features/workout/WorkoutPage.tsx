@@ -14,7 +14,7 @@ import { useSwapProgramExercise } from '../../data/saveProgram'
 import type { ProgressionExerciseInput, SaveWorkoutResult, TrainingMaxUpdate, WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { buildTodayExerciseIdMap, fetchLastSetsByExercise } from '../../data/exerciseHistory'
-import { detectStrengthPRs, sessionTonnage, shapeSetForSave } from '../../domain'
+import { HOME_WORKOUT_SESSION_TYPE, detectStrengthPRs, sessionTonnage, shapeSetForSave } from '../../domain'
 import type { LoggedSet, PersonalRecord, PrType } from '../../domain'
 import type { PickedExercise } from '../programs/ExercisePicker'
 import { ExerciseCard } from './ExerciseCard'
@@ -306,7 +306,11 @@ export function WorkoutPage() {
 
       const session: WorkoutSessionInput = {
         discipline: 'strength',
-        session_type: adhoc ? 'Ad-hoc workout' : (dayName ?? sessionType ?? undefined),
+        // An ad-hoc session saves as 'Ad-hoc workout' unless it was started from a template that
+        // names itself (the home workout); a plain blank session's store type is 'Ad-hoc'.
+        session_type: adhoc
+          ? (sessionType === HOME_WORKOUT_SESSION_TYPE ? HOME_WORKOUT_SESSION_TYPE : 'Ad-hoc workout')
+          : (dayName ?? sessionType ?? undefined),
         date: localDateString(now),
         // Ad-hoc sessions aren't tied to a program day, so they carry no program variant/week.
         program_variant: adhoc ? null : bundle?.program.name,
@@ -414,7 +418,7 @@ export function WorkoutPage() {
   return (
     <>
       <AppShell
-        title={dayName ?? 'Workout'}
+        title={dayName ?? (sessionType === HOME_WORKOUT_SESSION_TYPE ? HOME_WORKOUT_SESSION_TYPE : 'Workout')}
         right={
           <div className="flex items-center gap-2">
             {startedAt ? <SessionTimer startedAt={startedAt} onOpen={() => setTimerOpen(true)} /> : null}
