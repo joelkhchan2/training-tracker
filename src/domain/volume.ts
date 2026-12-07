@@ -3,7 +3,7 @@ import type { LoggedSet } from './types'
 const MUSCLE_OVERRIDES: Record<string, string> = {
   'Squat': 'Legs', 'Bench Press': 'Chest', 'Barbell Deadlift': 'Back', 'Overhead Press': 'Shoulders',
   'Pull-ups': 'Back', 'Chest-Supported Row': 'Back', 'Face Pulls': 'Shoulders',
-  'Hanging Leg Raises': 'Core', 'External Rotation': 'Shoulders', 'Romanian Deadlift': 'Back',
+  'Hanging Leg Raises': 'Core', 'Toe to Bars': 'Core', 'External Rotation': 'Shoulders', 'Romanian Deadlift': 'Back',
   'Bulgarian Split Squat': 'Legs', 'Calf Raise': 'Legs',
 }
 

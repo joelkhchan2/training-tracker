@@ -20,8 +20,7 @@ export interface HomeWorkoutItem {
 export const HOME_WORKOUT: readonly HomeWorkoutItem[] = [
   { exerciseName: 'Push-ups', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 3 },
   { exerciseName: 'Chin-ups', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 3 },
-  { exerciseName: 'Hanging Leg Raises', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 3 },
-  // Two per side, logged as alternating sets (left, right, left, right).
-  { exerciseName: 'Side Plank', kind: 'bodyweight', exerciseType: 'timed', sets: 4 },
-  { exerciseName: 'Band Face Pull', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 2 },
+  { exerciseName: 'Toe to Bars', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 3 },
+  // Knees to alternating sides; log total reps per set (both sides).
+  { exerciseName: 'Hanging Oblique Knee Raise', kind: 'bodyweight', exerciseType: 'bodyweight', sets: 3 },
 ]

@@ -88,9 +88,8 @@ describe('LogMenuSheet', () => {
     expect(s.exercises.map((e) => [e.exerciseName, e.inputType, e.sets.length])).toEqual([
       ['Push-ups', 'bodyweight', 3],
       ['Chin-ups', 'bodyweight', 3],
-      ['Hanging Leg Raises', 'bodyweight', 3],
-      ['Side Plank', 'timed', 4],
-      ['Band Face Pull', 'bodyweight', 2],
+      ['Toe to Bars', 'bodyweight', 3],
+      ['Hanging Oblique Knee Raise', 'bodyweight', 3],
     ])
   })
 
