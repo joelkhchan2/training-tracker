@@ -176,6 +176,32 @@ describe('ClimbingLogPage', () => {
     expect(nav).toHaveBeenCalledWith('/')
   })
 
+  it('program-linked: a climbing day that completes the cycle carries the due training-max bump', () => {
+    locationState = { programLinked: true }
+    // Climbing is the LAST day of a 1-week cycle, so saving it wraps the cycle (bump point).
+    useActiveWorkout.mockReturnValue({
+      data: {
+        program: {
+          name: 'Mixed', discipline: 'mixed',
+          progressionRule: { type: 'cycle_tm_bump', bumps: { squat: 10 } },
+          days: [
+            { name: 'Gym', discipline: 'strength', exercises: [] },
+            { name: 'Send', discipline: 'climbing', exercises: [] },
+          ],
+        },
+        cursor: { dayIndex: 1, week: 1, cycle: 1 },
+        trainingMaxes: { squat: 300 },
+      },
+    })
+    mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's', newMaxGrade: null, previousMaxGrade: null }))
+    render(<ClimbingLogPage />)
+    fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const [payload] = mutate.mock.calls[0]
+    expect(payload.nextCursor).toEqual({ dayIndex: 0, week: 1, cycle: 2 })
+    expect(payload.trainingMaxUpdates).toEqual([{ key: 'squat', value: 310, prev_value: 300 }])
+  })
+
   it('program-linked: PR interstitial Continue routes to / (not /history)', () => {
     locationState = { programLinked: true }
     useActiveWorkout.mockReturnValue({ data: climbingBundle })

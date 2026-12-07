@@ -12,7 +12,8 @@ import type { Cursor } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useProfile } from '../../data/profile'
 import { useActiveWorkout } from '../../data/queries'
-import { buildSavePlan } from '../../data/mutations'
+import { buildSavePlan, planTrainingMaxBump } from '../../data/mutations'
+import type { TrainingMaxUpdate } from '../../data/mutations'
 import { useLogCardio } from '../../data/logCardio'
 import { LogMenuSheet } from '../shell/LogMenuSheet'
 
@@ -73,13 +74,17 @@ export function CardioLogPage() {
     setError(null)
 
     // ONE snapshot at Save-press drives both the guard and the plan.
-    let advance: { nextCursor: Cursor; lastAdvanceKey: string } | undefined
+    let advance: { nextCursor: Cursor; lastAdvanceKey: string; trainingMaxUpdates: TrainingMaxUpdate[] } | undefined
     if (programLinked && bundle) {
       const { program, cursor } = bundle
       const dayDiscipline = program.days[cursor.dayIndex]?.discipline ?? 'strength'
       if (dayDiscipline === 'cardio') {
         const plan = buildSavePlan(program, cursor)
-        advance = { nextCursor: plan.nextCursor, lastAdvanceKey: plan.lastAdvanceKey }
+        advance = {
+          nextCursor: plan.nextCursor,
+          lastAdvanceKey: plan.lastAdvanceKey,
+          trainingMaxUpdates: planTrainingMaxBump(program, cursor, bundle.trainingMaxes),
+        }
       }
       // else: cursor drifted onto a non-cardio day -> fall back to ad-hoc (log, no advance).
     }
@@ -94,6 +99,7 @@ export function CardioLogPage() {
         notes: notes.trim() || null,
         nextCursor: advance?.nextCursor,
         lastAdvanceKey: advance?.lastAdvanceKey,
+        trainingMaxUpdates: advance?.trainingMaxUpdates,
       },
       {
         onSuccess: () => nav(programLinked ? '/' : '/history'),

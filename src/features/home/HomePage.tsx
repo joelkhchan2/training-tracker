@@ -179,7 +179,7 @@ export function HomePage() {
         {bundle ? (
           <div className="space-y-2 border-t border-border pt-4">
             <div className="flex gap-2">
-              <Button variant="secondary" fullWidth onClick={() => advanceCursorMut.mutate({ program: bundle.program, cursor: bundle.cursor })} disabled={advanceCursorMut.isPending}>
+              <Button variant="secondary" fullWidth onClick={() => advanceCursorMut.mutate({ program: bundle.program, cursor: bundle.cursor, trainingMaxes: bundle.trainingMaxes })} disabled={advanceCursorMut.isPending}>
                 Skip day
               </Button>
               <Button variant="secondary" fullWidth onClick={() => setPicking(v => !v)}>

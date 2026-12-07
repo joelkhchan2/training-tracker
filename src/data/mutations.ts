@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Cursor, Discipline, LinearProgressionAction, Program, Scheme, TrainingMaxes } from '../domain'
-import { advanceCursor, applyLinearProgression, applyProgression } from '../domain'
+import { advanceCursor, applyLinearProgression, applyProgression, isTmBumpDue } from '../domain'
 import { getSupabase } from './supabase'
 import type { StrengthSetRow } from './types'
 
@@ -71,6 +71,13 @@ export function buildTrainingMaxUpdates(program: Program, currentMaxes: Training
     out.push({ key, value, prev_value: prev })
   }
   return out
+}
+
+/** The training-max bumps due when the day at `cursor` is completed: `buildTrainingMaxUpdates`
+ *  gated by `isTmBumpDue`, so it is [] except at the program's bump points. The single entry
+ *  point for every path that completes a day (strength save, climbing/cardio save, skip). */
+export function planTrainingMaxBump(program: Program, cursor: Cursor, currentMaxes: TrainingMaxes): TrainingMaxUpdate[] {
+  return isTmBumpDue(program, cursor) ? buildTrainingMaxUpdates(program, currentMaxes) : []
 }
 
 /** Working-weight state keyed the same way `getPrescription`'s `workingWeights` arg and
@@ -248,10 +255,11 @@ export function useSaveWorkout() {
         ? buildProgressionUpdates(programId, progressionExercises, progressionSets ?? sets, workingWeights)
         : { updates: [] as ProgressUpdate[], outcomes: [] as ProgressionOutcomeSummary[] }
 
-      // Cycle TM bump (5/3/1 et al.): only on cycle completion, and only when the caller
+      // TM bump (5/3/1 et al.): only when this save completes a bump point (cycle end, or the
+      // rule's `bumpAfterWeeks`), and only when the caller
       // supplied the current maxes. Absolute values keep the RPC upsert idempotent.
-      const trainingMaxUpdates = plan?.cycleComplete && trainingMaxes && program
-        ? buildTrainingMaxUpdates(program, trainingMaxes)
+      const trainingMaxUpdates = plan && trainingMaxes && program && cursor
+        ? planTrainingMaxBump(program, cursor, trainingMaxes)
         : []
 
       const rpcParams: Record<string, unknown> = {

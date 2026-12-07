@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { r5, programWeekCount, advanceCursor, applyProgression, getPrescription } from './programEngine'
+import { r5, programWeekCount, advanceCursor, applyProgression, getPrescription, isTmBumpDue } from './programEngine'
 import type { LinearProgressionConfig, Program, Scheme } from './types'
 import { fiveThreeOne } from './presets/fiveThreeOne'
 
@@ -289,5 +289,66 @@ describe('getPrescription non-strength guard', () => {
       ] }],
     }
     expect(getPrescription(malformed, { dayIndex: 0, week: 1, cycle: 1 }, {})).toEqual([])
+  })
+})
+
+// A program whose cycle ends on a non-strength day (like a climbing + gym split): 3 days, `weeks`
+// weeks long, with the given rule. Week count comes from the percentage scheme's `weeks` length.
+function mixedProgram(weeks: number, rule: Program['progressionRule']): Program {
+  return {
+    name: 'mixed', discipline: 'mixed', progressionRule: rule,
+    days: [
+      { name: 'Gym', discipline: 'strength', exercises: [{ exerciseName: 'Squat', tmKey: 'squat', order: 0,
+        scheme: { type: 'percentage', tmKey: 'squat', weeks: Array.from({ length: weeks }, () => ({ sets: [] })) } }] },
+      { name: 'Climb', discipline: 'climbing', exercises: [] },
+      { name: 'Climb 2', discipline: 'climbing', exercises: [] },
+    ],
+  }
+}
+const LAST_DAY = 2
+
+describe('isTmBumpDue', () => {
+  it('without bumpAfterWeeks, is due only on the last day of the final week (== cycleComplete)', () => {
+    const p = mixedProgram(4, { type: 'cycle_tm_bump', bumps: { squat: 10 } })
+    expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 4, cycle: 1 })).toBe(true)
+    expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 3, cycle: 1 })).toBe(false)
+    expect(isTmBumpDue(p, { dayIndex: 0, week: 4, cycle: 1 })).toBe(false)
+    // Agrees with advanceCursor at every position of a full cycle.
+    for (let week = 1; week <= 4; week++) for (let dayIndex = 0; dayIndex < 3; dayIndex++) {
+      const cursor = { dayIndex, week, cycle: 1 }
+      expect(isTmBumpDue(p, cursor)).toBe(advanceCursor(p, cursor).cycleComplete)
+    }
+  })
+
+  it('with bumpAfterWeeks, is due on the last day of each listed week and nowhere else', () => {
+    // 7-week cycle: two 3-week waves + a deload week; progress after each wave, not after the deload.
+    const p = mixedProgram(7, { type: 'cycle_tm_bump', bumps: { squat: 10 }, bumpAfterWeeks: [3, 6] })
+    const due = []
+    for (let week = 1; week <= 7; week++) for (let dayIndex = 0; dayIndex < 3; dayIndex++) {
+      if (isTmBumpDue(p, { dayIndex, week, cycle: 1 })) due.push(`${week}.${dayIndex}`)
+    }
+    expect(due).toEqual(['3.2', '6.2'])
+    // The deload week completing the cycle does not bump.
+    expect(advanceCursor(p, { dayIndex: LAST_DAY, week: 7, cycle: 1 }).cycleComplete).toBe(true)
+    expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 7, cycle: 1 })).toBe(false)
+  })
+
+  it('treats an empty or invalid bumpAfterWeeks as cycle end', () => {
+    for (const bumpAfterWeeks of [[], [0, -1, 1.5], 'nope' as unknown as number[]]) {
+      const p = mixedProgram(4, { type: 'cycle_tm_bump', bumps: { squat: 10 }, bumpAfterWeeks })
+      expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 4, cycle: 1 })).toBe(true)
+      expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 3, cycle: 1 })).toBe(false)
+    }
+  })
+
+  it('never fires for a week beyond the cycle length', () => {
+    const p = mixedProgram(3, { type: 'cycle_tm_bump', bumps: { squat: 10 }, bumpAfterWeeks: [9] })
+    for (let week = 1; week <= 3; week++) expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week, cycle: 1 })).toBe(false)
+  })
+
+  it('is independent of the rule type for non-cycle_tm_bump rules (cycle end)', () => {
+    const p = mixedProgram(4, { type: 'linear', add: 5, unit: 'lbs', on: 'week' })
+    expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 4, cycle: 1 })).toBe(true)
+    expect(isTmBumpDue(p, { dayIndex: LAST_DAY, week: 2, cycle: 1 })).toBe(false)
   })
 })

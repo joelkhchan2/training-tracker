@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LinearProgressionConfig, Program } from '../domain'
-import { buildProgressionUpdates, buildSavePlan, buildTrainingMaxUpdates, useSaveWorkout } from './mutations'
+import { buildProgressionUpdates, buildSavePlan, buildTrainingMaxUpdates, planTrainingMaxBump, useSaveWorkout } from './mutations'
 import type { ProgressionExerciseInput, WorkingWeights } from './mutations'
 
 // Percentage (5/3/1-style) program with a cycle_tm_bump rule and a single 1-week day, so a
@@ -565,5 +565,34 @@ describe('useSaveWorkout progression wiring', () => {
     expect(params.p_progress).toEqual([
       { program_id: 'prog-1', exercise_id: 'ex-squat', current_weight: 105, consecutive_fails: 0 },
     ])
+  })
+})
+
+describe('planTrainingMaxBump', () => {
+  // 3-day program, 7-week percentage scheme, bump after weeks 3 and 6 (the last day is not a strength day).
+  const SEVEN_WEEK: Program = {
+    name: 'seven', discipline: 'mixed',
+    progressionRule: { type: 'cycle_tm_bump', bumps: { squat: 10, benchPress: 5 }, bumpAfterWeeks: [3, 6] },
+    days: [
+      { name: 'Gym', discipline: 'strength', exercises: [
+        { exerciseName: 'Squat', tmKey: 'squat', order: 0, scheme: { type: 'percentage', tmKey: 'squat', weeks: Array.from({ length: 7 }, () => ({ sets: [{ pct: 0.65, reps: 5 }] })) } },
+      ] },
+      { name: 'Climb', discipline: 'climbing', exercises: [] },
+      { name: 'Climb 2', discipline: 'climbing', exercises: [] },
+    ],
+  }
+  const MAXES = { squat: 300, benchPress: 180 }
+
+  it('returns absolute bumps at a bump point, even when the completing day is a climbing day', () => {
+    expect(planTrainingMaxBump(SEVEN_WEEK, { dayIndex: 2, week: 3, cycle: 1 }, MAXES)).toEqual([
+      { key: 'squat', value: 310, prev_value: 300 },
+      { key: 'benchPress', value: 185, prev_value: 180 },
+    ])
+  })
+
+  it('returns [] mid-week, in non-bump weeks, and at the deload week that ends the cycle', () => {
+    expect(planTrainingMaxBump(SEVEN_WEEK, { dayIndex: 1, week: 3, cycle: 1 }, MAXES)).toEqual([])
+    expect(planTrainingMaxBump(SEVEN_WEEK, { dayIndex: 2, week: 4, cycle: 1 }, MAXES)).toEqual([])
+    expect(planTrainingMaxBump(SEVEN_WEEK, { dayIndex: 2, week: 7, cycle: 1 }, MAXES)).toEqual([])
   })
 })

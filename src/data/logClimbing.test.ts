@@ -4,8 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { useLogClimbing } from './logClimbing'
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
-vi.mock('./supabase', () => ({ getSupabase: () => ({ rpc }) }))
+const { rpc, upsert, getUser } = vi.hoisted(() => ({ rpc: vi.fn(), upsert: vi.fn(), getUser: vi.fn() }))
+vi.mock('./supabase', () => ({
+  getSupabase: () => ({ rpc, auth: { getUser }, from: () => ({ upsert }) }),
+}))
 
 function wrapper({ children }: { children: ReactNode }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -13,7 +15,11 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 describe('useLogClimbing', () => {
-  beforeEach(() => rpc.mockReset())
+  beforeEach(() => {
+    rpc.mockReset(); upsert.mockReset(); getUser.mockReset()
+    upsert.mockResolvedValue({ error: null })
+    getUser.mockResolvedValue({ data: { user: { id: 'user-1' } }, error: null })
+  })
 
   it('maps the RPC jsonb result to camelCase', async () => {
     rpc.mockResolvedValue({ data: { session_id: 'sess-1', new_max_grade: 6, previous_max_grade: 5 }, error: null })
@@ -56,5 +62,38 @@ describe('useLogClimbing', () => {
       p_client_id: 'c2', p_date: '2026-07-30', p_notes: null,
       p_sends: [{ grade: 'V4', count: 1, attempts: 1 }],
     })
+  })
+
+  it('writes the due training-max bumps after the RPC succeeds, only for a program-linked advance', async () => {
+    rpc.mockResolvedValue({ data: { session_id: 's', new_max_grade: null, previous_max_grade: null }, error: null })
+    const { result } = renderHook(() => useLogClimbing(), { wrapper })
+    const sends = [{ grade: 'V4', count: 1, attempts: 1 }]
+    const bump = [{ key: 'squat', value: 310, prev_value: 300 }]
+
+    await result.current.mutateAsync({
+      clientId: 'c1', date: '2026-07-30', notes: null, sends,
+      nextCursor: { dayIndex: 0, week: 1, cycle: 2 }, lastAdvanceKey: '2-1-0', trainingMaxUpdates: bump,
+    })
+    expect(upsert).toHaveBeenCalledWith(
+      [{ user_id: 'user-1', key: 'squat', value: 310, prev_value: 300 }],
+      { onConflict: 'user_id,key' },
+    )
+    // The RPC params are untouched by the bump (no migration needed).
+    expect(rpc.mock.calls[0][1]).not.toHaveProperty('p_training_maxes')
+
+    upsert.mockClear()
+    await result.current.mutateAsync({ clientId: 'c2', date: '2026-07-30', notes: null, sends, trainingMaxUpdates: bump })
+    expect(upsert).not.toHaveBeenCalled()
+  })
+
+  it('does not write bumps when the RPC fails', async () => {
+    rpc.mockResolvedValue({ data: null, error: new Error('boom') })
+    const { result } = renderHook(() => useLogClimbing(), { wrapper })
+    await expect(result.current.mutateAsync({
+      clientId: 'c1', date: '2026-07-30', notes: null, sends: [{ grade: 'V4', count: 1, attempts: 1 }],
+      nextCursor: { dayIndex: 0, week: 1, cycle: 2 }, lastAdvanceKey: '2-1-0',
+      trainingMaxUpdates: [{ key: 'squat', value: 310, prev_value: 300 }],
+    })).rejects.toThrow('boom')
+    expect(upsert).not.toHaveBeenCalled()
   })
 })

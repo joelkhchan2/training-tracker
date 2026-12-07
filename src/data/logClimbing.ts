@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Cursor } from '../domain'
 import { getSupabase } from './supabase'
+import type { TrainingMaxUpdate } from './mutations'
+import { writeTrainingMaxBumps } from './trainingMaxes'
 
 export interface ClimbingSendInput {
   grade: string
@@ -17,6 +19,9 @@ export interface LogClimbingInput {
    *  the RPC advances program_state.cursor in the same transaction. */
   nextCursor?: Cursor
   lastAdvanceKey?: string
+  /** Training-max bumps due because this save completes a bump point (see `planTrainingMaxBump`).
+   *  Written directly after the RPC succeeds; omit/empty when none are due. */
+  trainingMaxUpdates?: TrainingMaxUpdate[]
 }
 
 export interface LogClimbingResult {
@@ -33,7 +38,7 @@ export interface LogClimbingResult {
 export function useLogClimbing() {
   const queryClient = useQueryClient()
   return useMutation<LogClimbingResult, Error, LogClimbingInput>({
-    mutationFn: async ({ clientId, date, notes, sends, nextCursor, lastAdvanceKey }) => {
+    mutationFn: async ({ clientId, date, notes, sends, nextCursor, lastAdvanceKey, trainingMaxUpdates }) => {
       const params: Record<string, unknown> = {
         p_client_id: clientId,
         p_date: date,
@@ -46,6 +51,7 @@ export function useLogClimbing() {
       }
       const { data, error } = await getSupabase().rpc('log_climbing', params)
       if (error) throw error
+      if (nextCursor && trainingMaxUpdates) await writeTrainingMaxBumps(trainingMaxUpdates)
       const r = data as { session_id: string; new_max_grade: number | null; previous_max_grade: number | null }
       return {
         sessionId: r.session_id,

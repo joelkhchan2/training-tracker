@@ -39,6 +39,25 @@ export function advanceCursor(program: Program, cursor: Cursor): { cursor: Curso
   return { cursor: { dayIndex, week, cycle }, cycleComplete: false }
 }
 
+/** True when completing the day at `cursor` should trigger the program's training-max bump.
+ *
+ *  A bump is only ever due on the LAST day of a week (the day whose advance wraps the day index).
+ *  Which weeks count is the rule's choice: a `cycle_tm_bump` with a non-empty `bumpAfterWeeks`
+ *  bumps after exactly those weeks; every other rule (and `cycle_tm_bump` without the list)
+ *  bumps at cycle end, i.e. the same moment `advanceCursor` reports `cycleComplete`. Pure and
+ *  independent of the discipline of the day being completed: a climbing or cardio day, or a
+ *  skipped day, completes a week/cycle just as a strength day does. */
+export function isTmBumpDue(program: Program, cursor: Cursor): boolean {
+  const dayCount = Array.isArray(program.days) ? program.days.length : 0
+  if (cursor.dayIndex + 1 < dayCount) return false
+  const rule = program.progressionRule
+  if (rule?.type === 'cycle_tm_bump' && Array.isArray(rule.bumpAfterWeeks)) {
+    const weeks = rule.bumpAfterWeeks.filter(w => Number.isInteger(w) && w >= 1)
+    if (weeks.length > 0) return weeks.includes(cursor.week)
+  }
+  return cursor.week >= programWeekCount(program)
+}
+
 export function applyProgression(program: Program, maxes: TrainingMaxes): TrainingMaxes {
   const rule = program.progressionRule
   if (!rule) return { ...maxes }

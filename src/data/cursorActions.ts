@@ -1,7 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { Cursor, Program } from '../domain'
+import type { Cursor, Program, TrainingMaxes } from '../domain'
 import { advanceCursor } from '../domain'
 import { getSupabase } from './supabase'
+import { planTrainingMaxBump } from './mutations'
+import { writeTrainingMaxBumps } from './trainingMaxes'
 
 /** Writes a new cursor to the caller's own `program_state` row (RLS-scoped to auth.uid()).
  *  Shared by skip (advance) and pick (set day). No session, no log — a plain cursor move.
@@ -25,13 +27,21 @@ async function writeCursor(cursor: Cursor): Promise<void> {
 }
 
 /** Skip today: advance the cursor exactly as a logged day would (rolls week/cycle at the ends),
- *  without logging anything. Value-based idempotent, like every cursor write. */
+ *  without logging anything. Value-based idempotent, like every cursor write.
+ *
+ *  Skipping also applies the training-max bump when it completes a bump point (cycle end, or the
+ *  rule's `bumpAfterWeeks`), exactly as a logged day would — otherwise a program whose last day
+ *  is skipped (or is a climbing/cardio day) would never progress. Pass `trainingMaxes` (the
+ *  bundle's) for the bump; omitting it advances the cursor only. The bump is written AFTER the
+ *  cursor and never throws (see `writeTrainingMaxBumps`): a failure leaves a missed bump, never a
+ *  double one on retry. */
 export function useAdvanceCursor() {
   const queryClient = useQueryClient()
-  return useMutation<void, Error, { program: Program; cursor: Cursor }>({
-    mutationFn: async ({ program, cursor }) => {
+  return useMutation<void, Error, { program: Program; cursor: Cursor; trainingMaxes?: TrainingMaxes }>({
+    mutationFn: async ({ program, cursor, trainingMaxes }) => {
       const { cursor: next } = advanceCursor(program, cursor)
       await writeCursor(next)
+      if (trainingMaxes) await writeTrainingMaxBumps(planTrainingMaxBump(program, cursor, trainingMaxes))
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['activeWorkout'] }),
   })
