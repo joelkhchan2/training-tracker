@@ -149,6 +149,30 @@ describe('SessionDetailPage', () => {
   })
 })
 
+describe('SessionDetailPage — climbing repeats', () => {
+  it('splits a grade into new problems and repeats when the row records repeats', () => {
+    useSessionDetail.mockReturnValue({
+      data: {
+        kind: 'climbing',
+        header: { discipline: 'climbing', date: '2026-12-08', sessionType: null, programVariant: null, programWeek: null, durationMinutes: null, bodyWeight: null, notes: null },
+        sends: [
+          { grade: 'V5', count: 3, attempts: 7, repeatCount: 2, repeatAttempts: 3 },
+          { grade: 'V4', count: 2, attempts: 3, repeatCount: 0, repeatAttempts: 0 },
+          { grade: 'V3', count: 1, attempts: 1, repeatCount: null, repeatAttempts: null },
+        ],
+        totalSends: 6,
+        totalAttempts: 11,
+      },
+      isLoading: false,
+    })
+    render(<SessionDetailPage />)
+    expect(screen.getByText('V5 · new 1 sent / 4 tried · repeats 2 sent / 3 tried')).toBeInTheDocument()
+    // No repeats, or logged before the split: plain totals.
+    expect(screen.getByText('V4 · 2 sent / 3 tried')).toBeInTheDocument()
+    expect(screen.getByText('V3 · 1 sent / 1 tried')).toBeInTheDocument()
+  })
+})
+
 describe('SessionDetailPage — kg mode', () => {
   afterEach(() => usePrefs.setState({ weightUnit: 'lb' }))
 

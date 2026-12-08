@@ -47,6 +47,8 @@ export function ClimbingLogPage() {
   const notes = useClimbingDraft((s) => s.notes)
   const date = useClimbingDraft((s) => s.date)
   const patch = useClimbingDraft((s) => s.patch)
+  const mode = useClimbingDraft((s) => s.mode)
+  const setMode = useClimbingDraft((s) => s.setMode)
   const setNotes = useClimbingDraft((s) => s.setNotes)
   const setDate = useClimbingDraft((s) => s.setDate)
   const ensureStarted = useClimbingDraft((s) => s.ensureStarted)
@@ -185,6 +187,8 @@ export function ClimbingLogPage() {
       grade: formatVGrade(g),
       attempts: entries[g]?.attempts ?? 0,
       sends: entries[g]?.sends ?? 0,
+      repeatAttempts: entries[g]?.repeatAttempts ?? 0,
+      repeatSends: entries[g]?.repeatSends ?? 0,
     })),
   )
   const valid = payload.length > 0
@@ -276,11 +280,38 @@ export function ClimbingLogPage() {
       <div className="space-y-4">
         <Card className="space-y-3">
           <p className="text-sm text-muted">Attempts &amp; sends per grade</p>
+          {/* New problems vs repeats (problems already sent on an earlier day). Repeats are still
+              training load, but only new problems measure progress, so they are counted apart. */}
+          <div role="group" aria-label="Problem type" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg p-1">
+            {(['new', 'repeat'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => setMode(m)}
+                className={cn(
+                  'h-9 rounded-lg text-sm font-semibold',
+                  mode === m ? 'bg-accent text-bg' : 'text-muted',
+                )}
+              >
+                {m === 'new' ? 'New problems' : 'Repeats'}
+              </button>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             {GRADES.map((g) => {
-              const attempts = entries[g]?.attempts ?? 0
-              const sends = entries[g]?.sends ?? 0
-              const active = attempts > 0 || sends > 0
+              const e = entries[g]
+              const newAttempts = e?.attempts ?? 0
+              const newSends = e?.sends ?? 0
+              const repeatAttempts = e?.repeatAttempts ?? 0
+              const repeatSends = e?.repeatSends ?? 0
+              const active = newAttempts > 0 || newSends > 0 || repeatAttempts > 0 || repeatSends > 0
+              const isRepeat = mode === 'repeat'
+              const attempts = isRepeat ? repeatAttempts : newAttempts
+              const sends = isRepeat ? repeatSends : newSends
+              const otherAttempts = isRepeat ? newAttempts : repeatAttempts
+              const otherSends = isRepeat ? newSends : repeatSends
+              const labelPrefix = `${formatVGrade(g)}${isRepeat ? ' repeat' : ''}`
               return (
                 <div
                   key={g}
@@ -296,11 +327,14 @@ export function ClimbingLogPage() {
                   <div className="space-y-2">
                     <div>
                       <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
+                      {/* Keyed by mode: NumberField keeps an internal edit buffer, so remount it
+                          when the grid switches between new and repeat counts. */}
                       <NumberField
-                        label={`${formatVGrade(g)} attempts`}
+                        key={`attempts-${mode}`}
+                        label={`${labelPrefix} attempts`}
                         labelClassName="sr-only"
                         value={attempts}
-                        onChange={(v) => patch(g, 'attempts', v)}
+                        onChange={(v) => patch(g, isRepeat ? 'repeatAttempts' : 'attempts', v)}
                         min={0}
                         compact
                       />
@@ -308,15 +342,21 @@ export function ClimbingLogPage() {
                     <div>
                       <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
                       <NumberField
-                        label={`${formatVGrade(g)} sends`}
+                        key={`sends-${mode}`}
+                        label={`${labelPrefix} sends`}
                         labelClassName="sr-only"
                         value={sends}
-                        onChange={(v) => patch(g, 'sends', v)}
+                        onChange={(v) => patch(g, isRepeat ? 'repeatSends' : 'sends', v)}
                         min={0}
                         compact
                       />
                     </div>
                   </div>
+                  {otherAttempts > 0 || otherSends > 0 ? (
+                    <p className="text-xs text-muted">
+                      {isRepeat ? 'New' : 'Repeats'}: {otherSends} sent / {Math.max(otherAttempts, otherSends)} tried
+                    </p>
+                  ) : null}
                 </div>
               )
             })}

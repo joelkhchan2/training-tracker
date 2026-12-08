@@ -136,11 +136,42 @@ describe('ClimbingLogPage', () => {
     expect(mutate).toHaveBeenCalledTimes(1)
     const [payload] = mutate.mock.calls[0]
     expect(payload.sends).toEqual([
-      { grade: 'V3', count: 2, attempts: 2 },
-      { grade: 'V6', count: 0, attempts: 8 },
+      { grade: 'V3', count: 2, attempts: 2, repeatCount: 0, repeatAttempts: 0 },
+      { grade: 'V6', count: 0, attempts: 8, repeatCount: 0, repeatAttempts: 0 },
     ])
     expect(typeof payload.clientId).toBe('string')
     expect(payload.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('Repeats mode edits a separate count per grade and saves totals plus the repeat share', () => {
+    render(<ClimbingLogPage />)
+    fireEvent.change(screen.getByLabelText('V5 attempts'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('V5 sends'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Repeats' }))
+    expect(screen.getByRole('button', { name: 'Repeats' })).toHaveAttribute('aria-pressed', 'true')
+    // The grid now edits repeats, starting at zero; the new-problem counts show as a summary.
+    expect(screen.getByLabelText('V5 repeat attempts')).toHaveValue('0')
+    expect(screen.getByText('New: 1 sent / 4 tried')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('V5 repeat attempts'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('V5 repeat sends'), { target: { value: '2' } })
+    // Switching back shows the untouched new-problem counts.
+    fireEvent.click(screen.getByRole('button', { name: 'New problems' }))
+    expect(screen.getByLabelText('V5 attempts')).toHaveValue('4')
+    expect(screen.getByText('Repeats: 2 sent / 3 tried')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const [payload] = mutate.mock.calls[0]
+    expect(payload.sends).toEqual([{ grade: 'V5', count: 3, attempts: 7, repeatCount: 2, repeatAttempts: 3 }])
+  })
+
+  it('a repeats-only session can be saved', () => {
+    render(<ClimbingLogPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Repeats' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('V2 repeat sends'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const [payload] = mutate.mock.calls[0]
+    expect(payload.sends).toEqual([{ grade: 'V2', count: 3, attempts: 3, repeatCount: 3, repeatAttempts: 3 }])
   })
 
   it('celebrates a new max grade, deferring nav until Continue', () => {

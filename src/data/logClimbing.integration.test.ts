@@ -177,4 +177,29 @@ describe.skipIf(!anon)('log_climbing RPC', () => {
     const after = await client.from('program_state').select('cursor').eq('user_id', userId).single()
     expect(after.data!.cursor).toEqual({ dayIndex: 0, week: 1, cycle: 1 })
   })
+
+  it('stores the new/repeat split, clamped, and leaves it NULL when the client omits it', async () => {
+    const { client } = await makeUser(`climb_rep_${Date.now()}@test.dev`)
+    const { data: res, error } = await client.rpc('log_climbing', {
+      p_client_id: `krep-${Date.now()}`, p_date: '2026-12-08', p_notes: null,
+      p_sends: [
+        // 1 new send / 4 new attempts + 2 repeat sends / 3 repeat attempts.
+        { grade: 'V5', count: 3, attempts: 7, repeat_count: 2, repeat_attempts: 3 },
+        // Repeat attempts below repeat sends, and totals too low: clamped up.
+        { grade: 'V4', count: 2, attempts: 0, repeat_count: 2, repeat_attempts: 0 },
+        // An older client: no repeat keys -> split unknown (NULL), not 0.
+        { grade: 'V3', count: 1, attempts: 2 },
+      ],
+    })
+    expect(error).toBeNull()
+    const sessionId = (res as { session_id: string }).session_id
+    const { data: rows } = await client
+      .from('climbing_sends').select('grade, count, attempts, repeat_count, repeat_attempts')
+      .eq('session_id', sessionId).order('grade', { ascending: false })
+    expect(rows).toEqual([
+      { grade: 'V5', count: 3, attempts: 7, repeat_count: 2, repeat_attempts: 3 },
+      { grade: 'V4', count: 2, attempts: 2, repeat_count: 2, repeat_attempts: 2 },
+      { grade: 'V3', count: 1, attempts: 2, repeat_count: null, repeat_attempts: null },
+    ])
+  })
 })
