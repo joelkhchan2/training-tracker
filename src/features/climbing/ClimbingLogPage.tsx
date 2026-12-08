@@ -185,6 +185,8 @@ export function ClimbingLogPage() {
       grade: formatVGrade(g),
       attempts: entries[g]?.attempts ?? 0,
       sends: entries[g]?.sends ?? 0,
+      repeatAttempts: entries[g]?.repeatAttempts ?? 0,
+      repeatSends: entries[g]?.repeatSends ?? 0,
     })),
   )
   const valid = payload.length > 0
@@ -276,46 +278,64 @@ export function ClimbingLogPage() {
       <div className="space-y-4">
         <Card className="space-y-3">
           <p className="text-sm text-muted">Attempts &amp; sends per grade</p>
-          <div className="grid grid-cols-2 gap-3">
+          {/* Each grade logs new problems and repeats (problems already sent on an earlier day)
+              side by side. Repeats are still training load, but only new problems measure
+              progress, so they are counted apart. */}
+          <div className="space-y-3">
             {GRADES.map((g) => {
-              const attempts = entries[g]?.attempts ?? 0
-              const sends = entries[g]?.sends ?? 0
-              const active = attempts > 0 || sends > 0
+              const e = entries[g]
+              const counts = {
+                attempts: e?.attempts ?? 0,
+                sends: e?.sends ?? 0,
+                repeatAttempts: e?.repeatAttempts ?? 0,
+                repeatSends: e?.repeatSends ?? 0,
+              }
+              const active = Object.values(counts).some((v) => v > 0)
+              const grade = formatVGrade(g)
+              const columns = [
+                { heading: 'New', attempts: 'attempts', sends: 'sends', prefix: grade },
+                { heading: 'Repeat', attempts: 'repeatAttempts', sends: 'repeatSends', prefix: `${grade} repeat` },
+              ] as const
               return (
                 <div
                   key={g}
                   className={cn(
-                    'space-y-3 rounded-2xl border p-3',
+                    'space-y-2 rounded-2xl border p-3',
                     active ? 'border-accent bg-accent/10' : 'border-border bg-bg',
                   )}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xl font-extrabold text-text">{formatVGrade(g)}</span>
+                    <span className="text-xl font-extrabold text-text">{grade}</span>
                     {active ? <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-accent" /> : null}
                   </div>
-                  <div className="space-y-2">
-                    <div>
-                      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
-                      <NumberField
-                        label={`${formatVGrade(g)} attempts`}
-                        labelClassName="sr-only"
-                        value={attempts}
-                        onChange={(v) => patch(g, 'attempts', v)}
-                        min={0}
-                        compact
-                      />
-                    </div>
-                    <div>
-                      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
-                      <NumberField
-                        label={`${formatVGrade(g)} sends`}
-                        labelClassName="sr-only"
-                        value={sends}
-                        onChange={(v) => patch(g, 'sends', v)}
-                        min={0}
-                        compact
-                      />
-                    </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {columns.map((col) => (
+                      <div key={col.heading} className="space-y-2">
+                        <span className="block text-xs font-semibold text-text">{col.heading}</span>
+                        <div>
+                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
+                          <NumberField
+                            label={`${col.prefix} attempts`}
+                            labelClassName="sr-only"
+                            value={counts[col.attempts]}
+                            onChange={(v) => patch(g, col.attempts, v)}
+                            min={0}
+                            compact
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
+                          <NumberField
+                            label={`${col.prefix} sends`}
+                            labelClassName="sr-only"
+                            value={counts[col.sends]}
+                            onChange={(v) => patch(g, col.sends, v)}
+                            min={0}
+                            compact
+                          />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )

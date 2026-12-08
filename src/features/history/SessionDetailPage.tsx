@@ -5,9 +5,9 @@ import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
 import { useDeleteSession } from '../../data/sessionHistory'
 import { useSessionDetail, formatSet } from '../../data/sessionDetail'
-import type { SessionDetail, SessionHeader } from '../../data/sessionDetail'
+import type { ClimbingSendRow, SessionDetail, SessionHeader } from '../../data/sessionDetail'
 import { usePrefs } from '../settings/usePrefs'
-import { formatWeight } from '../../domain'
+import { formatWeight, newProblemShare } from '../../domain'
 
 function HeaderCard({ header }: { header: SessionHeader }) {
   const unit = usePrefs(s => s.weightUnit)
@@ -68,13 +68,23 @@ function Body({ detail }: { detail: SessionDetail }) {
   return (
     <Card className="space-y-1">
       {detail.sends.map((s, i) => (
-        <p key={i} className="text-sm text-muted">{s.grade} · {s.count} sent / {s.attempts} tried</p>
+        <p key={i} className="text-sm text-muted">{climbingLine(s)}</p>
       ))}
       <p className="mt-1 text-sm text-text">
         {detail.totalSends} send{detail.totalSends === 1 ? '' : 's'} · {detail.totalAttempts} attempt{detail.totalAttempts === 1 ? '' : 's'}
       </p>
     </Card>
   )
+}
+
+/** One grade's line. When the row records repeats, split it into new problems vs repeats (the
+ *  new-problem numbers are the progress signal); otherwise the plain totals. */
+function climbingLine(s: ClimbingSendRow): string {
+  const fresh = newProblemShare({ count: s.count, attempts: s.attempts, repeatCount: s.repeatCount ?? null, repeatAttempts: s.repeatAttempts ?? null })
+  if (fresh && (s.repeatAttempts ?? 0) > 0) {
+    return `${s.grade} · new ${fresh.sends} sent / ${fresh.attempts} tried · repeats ${s.repeatCount} sent / ${s.repeatAttempts} tried`
+  }
+  return `${s.grade} · ${s.count} sent / ${s.attempts} tried`
 }
 
 export function SessionDetailPage() {

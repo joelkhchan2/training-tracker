@@ -6,8 +6,13 @@ import { writeTrainingMaxBumps } from './trainingMaxes'
 
 export interface ClimbingSendInput {
   grade: string
+  /** Total sends (new + repeat). */
   count: number
+  /** Total attempts (new + repeat). */
   attempts: number
+  /** Repeat share of `count` / `attempts` (problems sent before). */
+  repeatCount: number
+  repeatAttempts: number
 }
 
 export interface LogClimbingInput {
@@ -43,7 +48,13 @@ export function useLogClimbing() {
         p_client_id: clientId,
         p_date: date,
         p_notes: notes,
-        p_sends: sends,
+        p_sends: sends.map((x) => ({
+          grade: x.grade,
+          count: x.count,
+          attempts: x.attempts,
+          repeat_count: x.repeatCount,
+          repeat_attempts: x.repeatAttempts,
+        })),
       }
       if (nextCursor) {
         params.p_next_cursor = nextCursor

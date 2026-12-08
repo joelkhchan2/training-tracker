@@ -1,9 +1,14 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+/** Per-grade counts. `attempts`/`sends` are new problems; `repeatAttempts`/`repeatSends` are
+ *  problems already sent before. The repeat fields are optional so a draft persisted before they
+ *  existed still loads (read as 0). */
 export interface GradeEntry {
   attempts: number
   sends: number
+  repeatAttempts?: number
+  repeatSends?: number
 }
 
 /** Local-calendar YYYY-MM-DD (not UTC — avoids "tomorrow" flips late at night). Duplicated

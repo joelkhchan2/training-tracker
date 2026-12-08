@@ -42,10 +42,20 @@ export interface CardioSessionDetail {
   pace: string | null
 }
 
+export interface ClimbingSendRow {
+  grade: string
+  count: number
+  attempts: number
+  repeatCount?: number | null
+  repeatAttempts?: number | null
+}
+
 export interface ClimbingSessionDetail {
   kind: 'climbing'
   header: SessionHeader
-  sends: { grade: string; count: number; attempts: number }[]
+  /** `count`/`attempts` are totals; `repeatCount`/`repeatAttempts` the repeat share (null when the
+   *  row predates the new/repeat split). */
+  sends: ClimbingSendRow[]
   totalSends: number
   totalAttempts: number
 }
@@ -83,9 +93,9 @@ export function formatSet(set: DetailSet, unit: WeightUnit): string {
 
 /** Pure: order climbing sends highest-v-grade-first; unparseable grades (e.g. font) are kept and
  *  sorted to the end by raw string. totalSends counts every row. */
-export function shapeClimbingSends(
-  rows: { grade: string; count: number; attempts: number }[],
-): { sends: { grade: string; count: number; attempts: number }[]; totalSends: number; totalAttempts: number } {
+export function shapeClimbingSends<T extends { grade: string; count: number; attempts: number }>(
+  rows: T[],
+): { sends: T[]; totalSends: number; totalAttempts: number } {
   const sends = [...rows].sort((a, b) => {
     const na = parseVGrade(a.grade)
     const nb = parseVGrade(b.grade)
@@ -175,12 +185,18 @@ export function useSessionDetail(sessionId: string | undefined) {
       // climbing
       const { data: sends, error: cErr } = await supabase
         .from('climbing_sends')
-        .select('grade, count, attempts')
+        .select('grade, count, attempts, repeat_count, repeat_attempts')
         .eq('session_id', (s as { id: string }).id)
       if (cErr) throw cErr
-      const shaped = shapeClimbingSends((sends ?? []).map((r) => {
-        const row = r as { grade: string; count: number; attempts: number }
-        return { grade: row.grade, count: row.count, attempts: row.attempts }
+      const shaped = shapeClimbingSends((sends ?? []).map((r): ClimbingSendRow => {
+        const row = r as { grade: string; count: number; attempts: number; repeat_count: number | null; repeat_attempts: number | null }
+        return {
+          grade: row.grade,
+          count: row.count,
+          attempts: row.attempts,
+          repeatCount: row.repeat_count,
+          repeatAttempts: row.repeat_attempts,
+        }
       }))
       return { kind: 'climbing', header, sends: shaped.sends, totalSends: shaped.totalSends, totalAttempts: shaped.totalAttempts }
     },
