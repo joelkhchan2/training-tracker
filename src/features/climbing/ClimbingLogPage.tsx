@@ -47,8 +47,6 @@ export function ClimbingLogPage() {
   const notes = useClimbingDraft((s) => s.notes)
   const date = useClimbingDraft((s) => s.date)
   const patch = useClimbingDraft((s) => s.patch)
-  const mode = useClimbingDraft((s) => s.mode)
-  const setMode = useClimbingDraft((s) => s.setMode)
   const setNotes = useClimbingDraft((s) => s.setNotes)
   const setDate = useClimbingDraft((s) => s.setDate)
   const ensureStarted = useClimbingDraft((s) => s.ensureStarted)
@@ -280,83 +278,65 @@ export function ClimbingLogPage() {
       <div className="space-y-4">
         <Card className="space-y-3">
           <p className="text-sm text-muted">Attempts &amp; sends per grade</p>
-          {/* New problems vs repeats (problems already sent on an earlier day). Repeats are still
-              training load, but only new problems measure progress, so they are counted apart. */}
-          <div role="group" aria-label="Problem type" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg p-1">
-            {(['new', 'repeat'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  'h-9 rounded-lg text-sm font-semibold',
-                  mode === m ? 'bg-accent text-bg' : 'text-muted',
-                )}
-              >
-                {m === 'new' ? 'New problems' : 'Repeats'}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
+          {/* Each grade logs new problems and repeats (problems already sent on an earlier day)
+              side by side. Repeats are still training load, but only new problems measure
+              progress, so they are counted apart. */}
+          <div className="space-y-3">
             {GRADES.map((g) => {
               const e = entries[g]
-              const newAttempts = e?.attempts ?? 0
-              const newSends = e?.sends ?? 0
-              const repeatAttempts = e?.repeatAttempts ?? 0
-              const repeatSends = e?.repeatSends ?? 0
-              const active = newAttempts > 0 || newSends > 0 || repeatAttempts > 0 || repeatSends > 0
-              const isRepeat = mode === 'repeat'
-              const attempts = isRepeat ? repeatAttempts : newAttempts
-              const sends = isRepeat ? repeatSends : newSends
-              const otherAttempts = isRepeat ? newAttempts : repeatAttempts
-              const otherSends = isRepeat ? newSends : repeatSends
-              const labelPrefix = `${formatVGrade(g)}${isRepeat ? ' repeat' : ''}`
+              const counts = {
+                attempts: e?.attempts ?? 0,
+                sends: e?.sends ?? 0,
+                repeatAttempts: e?.repeatAttempts ?? 0,
+                repeatSends: e?.repeatSends ?? 0,
+              }
+              const active = Object.values(counts).some((v) => v > 0)
+              const grade = formatVGrade(g)
+              const columns = [
+                { heading: 'New', attempts: 'attempts', sends: 'sends', prefix: grade },
+                { heading: 'Repeat', attempts: 'repeatAttempts', sends: 'repeatSends', prefix: `${grade} repeat` },
+              ] as const
               return (
                 <div
                   key={g}
                   className={cn(
-                    'space-y-3 rounded-2xl border p-3',
+                    'space-y-2 rounded-2xl border p-3',
                     active ? 'border-accent bg-accent/10' : 'border-border bg-bg',
                   )}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xl font-extrabold text-text">{formatVGrade(g)}</span>
+                    <span className="text-xl font-extrabold text-text">{grade}</span>
                     {active ? <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-accent" /> : null}
                   </div>
-                  <div className="space-y-2">
-                    <div>
-                      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
-                      {/* Keyed by mode: NumberField keeps an internal edit buffer, so remount it
-                          when the grid switches between new and repeat counts. */}
-                      <NumberField
-                        key={`attempts-${mode}`}
-                        label={`${labelPrefix} attempts`}
-                        labelClassName="sr-only"
-                        value={attempts}
-                        onChange={(v) => patch(g, isRepeat ? 'repeatAttempts' : 'attempts', v)}
-                        min={0}
-                        compact
-                      />
-                    </div>
-                    <div>
-                      <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
-                      <NumberField
-                        key={`sends-${mode}`}
-                        label={`${labelPrefix} sends`}
-                        labelClassName="sr-only"
-                        value={sends}
-                        onChange={(v) => patch(g, isRepeat ? 'repeatSends' : 'sends', v)}
-                        min={0}
-                        compact
-                      />
-                    </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    {columns.map((col) => (
+                      <div key={col.heading} className="space-y-2">
+                        <span className="block text-xs font-semibold text-text">{col.heading}</span>
+                        <div>
+                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
+                          <NumberField
+                            label={`${col.prefix} attempts`}
+                            labelClassName="sr-only"
+                            value={counts[col.attempts]}
+                            onChange={(v) => patch(g, col.attempts, v)}
+                            min={0}
+                            compact
+                          />
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
+                          <NumberField
+                            label={`${col.prefix} sends`}
+                            labelClassName="sr-only"
+                            value={counts[col.sends]}
+                            onChange={(v) => patch(g, col.sends, v)}
+                            min={0}
+                            compact
+                          />
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  {otherAttempts > 0 || otherSends > 0 ? (
-                    <p className="text-xs text-muted">
-                      {isRepeat ? 'New' : 'Repeats'}: {otherSends} sent / {Math.max(otherAttempts, otherSends)} tried
-                    </p>
-                  ) : null}
                 </div>
               )
             })}

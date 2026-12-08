@@ -35,9 +35,6 @@ export interface ClimbingDraftState {
    *  started draft keeps its id, so calling this on every mount + at save time is safe. */
   ensureStarted: () => string
   patch: (grade: number, field: keyof GradeEntry, value: number) => void
-  /** Which counts the grade grid is editing: new problems or repeats. Persisted with the draft. */
-  mode: 'new' | 'repeat'
-  setMode: (mode: 'new' | 'repeat') => void
   setNotes: (notes: string) => void
   setDate: (date: string) => void
   /** Clears the draft back to a fresh, empty state with a new idempotency key — called after a
@@ -45,8 +42,8 @@ export interface ClimbingDraftState {
   reset: () => void
 }
 
-function freshDraft(): Pick<ClimbingDraftState, 'clientId' | 'entries' | 'notes' | 'date' | 'mode'> {
-  return { clientId: null, entries: {}, notes: '', date: todayLocal(), mode: 'new' }
+function freshDraft(): Pick<ClimbingDraftState, 'clientId' | 'entries' | 'notes' | 'date'> {
+  return { clientId: null, entries: {}, notes: '', date: todayLocal() }
 }
 
 /** Persisted draft for the in-progress climbing log. Mirrors the workout session store's
@@ -70,7 +67,6 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
           return { entries: { ...state.entries, [grade]: { ...current, [field]: value } } }
         })
       },
-      setMode: (mode) => set({ mode }),
       setNotes: (notes) => set({ notes }),
       setDate: (date) => set({ date }),
       reset: () => set({ ...freshDraft() }),
@@ -82,7 +78,6 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
         entries: state.entries,
         notes: state.notes,
         date: state.date,
-        mode: state.mode,
       }),
     },
   ),
