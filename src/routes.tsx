@@ -18,6 +18,7 @@ import { SessionDetailPage } from './features/history/SessionDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { CardioLogPage } from './features/cardio/CardioLogPage'
 import { ClimbingLogPage } from './features/climbing/ClimbingLogPage'
+import { HomeWorkoutPage } from './features/homeWorkout/HomeWorkoutPage'
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading, user } = useAuth()
@@ -59,6 +60,7 @@ export function AppRoutes() {
       <Route path="/programs/:id/edit" element={<Protected><BuilderPage /></Protected>} />
       <Route path="/cardio/new" element={<Protected><CardioLogPage /></Protected>} />
       <Route path="/climbing/new" element={<Protected><ClimbingLogPage /></Protected>} />
+      <Route path="/home-workout" element={<Protected><HomeWorkoutPage /></Protected>} />
       <Route path="/history/:sessionId" element={<Protected><SessionDetailPage /></Protected>} />
       <Route path="/progress/calculator" element={<Protected><OneRepMaxCalculatorPage /></Protected>} />
 

@@ -2,7 +2,6 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../lib/useAuth'
 import { useProfile } from '../../data/profile'
 import { useSessionStore } from '../workout/sessionStore'
-import { HOME_WORKOUT, HOME_WORKOUT_SESSION_TYPE } from '../../domain'
 import type { Discipline } from '../../domain'
 
 /** Shared "start/resume a session" actions behind the "+ Log" entry points (the Home-screen
@@ -32,22 +31,10 @@ export function useLogMenuActions() {
     nav('/workout')
   }
 
-  /** Starts the home (bands + pull-up bar) session from its template: an off-program strength
-   *  session saved as 'Home workout'. Same never-wipe rule as `startStrength` — it shares the one
-   *  strength session store, so an in-progress workout is resumed, not replaced. */
+  /** Opens the home workout screen. It has its own persisted draft, separate from the strength
+   *  session store, so it never touches (or is blocked by) a gym workout in progress. */
   function startHome() {
-    const store = useSessionStore.getState()
-    if (store.status === 'active' && store.exercises.length > 0) {
-      nav('/')
-      return
-    }
-    store.startTemplate({
-      clientId: crypto.randomUUID(),
-      startedAt: new Date().toISOString(),
-      sessionType: HOME_WORKOUT_SESSION_TYPE,
-      exercises: HOME_WORKOUT,
-    })
-    nav('/workout')
+    nav('/home-workout')
   }
 
   return {
@@ -59,6 +46,10 @@ export function useLogMenuActions() {
     goClimbing: () => nav('/climbing/new'),
   }
 }
+
+/** What a screen can leave out of its "+ Log" menu: a discipline, or 'home' (the home workout,
+ *  which is a strength session but has its own screen and draft). */
+export type LogMenuExclusion = Discipline | 'home'
 
 export interface LogMenuOption {
   /** Unique per option (the React key) — two options can share a discipline (Strength and Home
@@ -72,13 +63,15 @@ export interface LogMenuOption {
 /** Builds the list of "+ Log" options available right now, minus `exclude` (the discipline(s)
  *  already reachable another way on the current screen — e.g. the one already being logged
  *  here, or one with its own inline "+ Add exercise" affordance on this page already). */
-export function useLogMenuOptions(exclude?: Discipline | Discipline[]): LogMenuOption[] {
+export function useLogMenuOptions(exclude?: LogMenuExclusion | LogMenuExclusion[]): LogMenuOption[] {
   const { cardioEnabled, climbingEnabled, startStrength, startHome, goCardio, goClimbing } = useLogMenuActions()
-  const excluded = new Set(exclude == null ? [] : Array.isArray(exclude) ? exclude : [exclude])
+  const excluded = new Set<LogMenuExclusion>(exclude == null ? [] : Array.isArray(exclude) ? exclude : [exclude])
   const options: LogMenuOption[] = []
-  // Home workout shares the strength session store, so it is excluded together with strength.
   if (!excluded.has('strength')) {
     options.push({ id: 'strength', discipline: 'strength', label: 'Strength workout', onSelect: startStrength })
+  }
+  // Home workout has its own screen and draft, so it is offered even where strength is not.
+  if (!excluded.has('home')) {
     options.push({ id: 'home', discipline: 'strength', label: 'Home workout', onSelect: startHome })
   }
   if (!excluded.has('cardio') && cardioEnabled) options.push({ id: 'cardio', discipline: 'cardio', label: 'Cardio', onSelect: goCardio })

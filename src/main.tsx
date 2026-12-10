@@ -4,8 +4,10 @@ import '@fontsource-variable/inter'
 import './index.css'
 import App from './App.tsx'
 import { initPrefs } from './features/settings/usePrefs'
+import { migrateLegacyHomeSession } from './features/homeWorkout/migrateLegacyHomeSession'
 
 initPrefs()
+migrateLegacyHomeSession()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

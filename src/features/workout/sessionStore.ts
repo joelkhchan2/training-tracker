@@ -192,7 +192,7 @@ function emptySet(): SessionSet {
  *  `addExercise` and `insertExerciseAt` so the two can't drift on shape
  *  (id, adhoc flag, 3 empty sets, no tmKey). Kept module-private: this file
  *  isn't a component, but nothing outside it needs this shape directly. */
-function buildAdhocExercise(pick: ExercisePick, setCount = 3): SessionExercise {
+function buildAdhocExercise(pick: ExercisePick): SessionExercise {
   return {
     id: crypto.randomUUID(),
     exerciseId: pick.exerciseId ?? null,
@@ -201,7 +201,7 @@ function buildAdhocExercise(pick: ExercisePick, setCount = 3): SessionExercise {
     tmKey: undefined,
     adhoc: true,
     inputType: defaultInputType(pick.exerciseType, pick.kind),
-    sets: Array.from({ length: Math.max(1, setCount) }, emptySet),
+    sets: [emptySet(), emptySet(), emptySet()],
   }
 }
 
@@ -211,16 +211,6 @@ export interface SessionActions {
    *  Strength workout" entry point. Flagged `adhoc` so the save flow logs it without advancing
    *  the program cursor. The user builds it up with `addExercise`. */
   startAdHoc: (meta: { clientId: string; startedAt: string }) => void
-  /** Starts an off-program session pre-loaded from a template (e.g. the home workout). Same
-   *  `adhoc` semantics as `startAdHoc` — never advances the program cursor — but carries its own
-   *  `sessionType` (saved as `sessions.session_type`) and starts with the template's exercises,
-   *  each with `sets` empty sets. */
-  startTemplate: (meta: {
-    clientId: string
-    startedAt: string
-    sessionType: string
-    exercises: readonly (ExercisePick & { sets: number })[]
-  }) => void
   /** `carryForward` (default true) gates the smart carry-forward to later not-yet-done sets;
    *  pass false (from the `autoFillSets` pref) to edit only the targeted set. */
   updateSet: (exIdx: number, setIdx: number, patch: Partial<SessionSet>, carryForward?: boolean) => void
@@ -316,21 +306,6 @@ export const useSessionStore = create<SessionState & SessionActions>()(
           dayIndex: null,
           startedAt: meta.startedAt,
           exercises: [],
-          notes: '',
-          bodyWeight: null,
-          adhoc: true,
-        })
-      },
-
-      startTemplate: (meta) => {
-        set({
-          status: 'active',
-          clientId: meta.clientId,
-          sessionType: meta.sessionType,
-          dayName: null,
-          dayIndex: null,
-          startedAt: meta.startedAt,
-          exercises: meta.exercises.map(({ sets, ...pick }) => buildAdhocExercise(pick, sets)),
           notes: '',
           bodyWeight: null,
           adhoc: true,
