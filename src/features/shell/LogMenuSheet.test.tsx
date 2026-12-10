@@ -77,33 +77,21 @@ describe('LogMenuSheet', () => {
     expect(nav).not.toHaveBeenCalled()
   })
 
-  it('picking Home workout starts the home template as an off-program session', () => {
-    render(<LogMenuSheet open onClose={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Home workout' }))
-    expect(nav).toHaveBeenCalledWith('/workout')
-    const s = useSessionStore.getState()
-    expect(s.status).toBe('active')
-    expect(s.adhoc).toBe(true)
-    expect(s.sessionType).toBe('Home workout')
-    expect(s.exercises.map((e) => [e.exerciseName, e.inputType, e.sets.length])).toEqual([
-      ['Push-ups', 'bodyweight', 3],
-      ['Chin-ups', 'bodyweight', 3],
-      ['Toe to Bars', 'bodyweight', 3],
-      ['Hanging Oblique Knee Raise', 'bodyweight', 3],
-    ])
-  })
-
-  it('Home workout never wipes an in-progress session', () => {
+  it('picking Home workout opens its own screen and never touches the strength session', () => {
     useSessionStore.getState().startAdHoc({ clientId: 'c1', startedAt: '2026-12-08T00:00:00.000Z' })
     useSessionStore.getState().addExercise({ exerciseName: 'Squat', kind: 'strength' })
     render(<LogMenuSheet open onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Home workout' }))
-    expect(nav).toHaveBeenCalledWith('/')
+    expect(nav).toHaveBeenCalledWith('/home-workout')
     expect(useSessionStore.getState().exercises.map((e) => e.exerciseName)).toEqual(['Squat'])
   })
 
-  it('excluding strength also hides Home workout (they share one session)', () => {
-    render(<LogMenuSheet open onClose={vi.fn()} exclude="strength" />)
+  it('Home workout stays available where strength is excluded, and hides only with "home"', () => {
+    const { unmount } = render(<LogMenuSheet open onClose={vi.fn()} exclude="strength" />)
+    expect(screen.queryByRole('button', { name: 'Strength workout' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Home workout' })).toBeInTheDocument()
+    unmount()
+    render(<LogMenuSheet open onClose={vi.fn()} exclude="home" />)
     expect(screen.queryByRole('button', { name: 'Home workout' })).not.toBeInTheDocument()
   })
 })

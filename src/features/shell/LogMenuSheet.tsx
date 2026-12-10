@@ -1,5 +1,5 @@
 import { useLogMenuOptions } from './logMenu'
-import type { Discipline } from '../../domain'
+import type { LogMenuExclusion } from './logMenu'
 
 export interface LogMenuSheetProps {
   open: boolean
@@ -7,7 +7,7 @@ export interface LogMenuSheetProps {
   /** Discipline(s) already reachable another way on the current screen — omitted from the
    *  list (e.g. the one already being logged here, or one with its own inline "+ Add
    *  exercise" affordance on this page already). */
-  exclude?: Discipline | Discipline[]
+  exclude?: LogMenuExclusion | LogMenuExclusion[]
 }
 
 /** Bottom sheet of "+ Log" options (Strength/Home workout/Cardio/Climbing), gated by enabled disciplines.
