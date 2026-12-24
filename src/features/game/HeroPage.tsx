@@ -69,7 +69,8 @@ export function HeroPage() {
             {tab === 'quests' ? (
               <QuestsTab snapshot={snapshot} questTargets={questTargetsFor(data.state.questTargetLog, todayLocal())} busy={busy}
                 onToggle={(key, done) => { setError(null); toggle.mutate({ key, done }, { onError: e => setError(errorMessage(e)) }) }}
-                onSaveTargets={t => run({ type: 'setQuestTargets', pushups: t.pushups, pullups: t.pullups })} />
+                onSaveTargets={t => run({ type: 'setQuestTargets', pushups: t.pushups, pullups: t.pullups, weeklySessions: t.weeklySessions, steps: t.steps })}
+                onWager={stake => run({ type: 'placeWager', stake })} />
             ) : null}
             {tab === 'arena' ? (
               <ArenaTab snapshot={snapshot} lastClaim={data.state.arena.claims[data.state.arena.claims.length - 1]} progress={data.state.arena.progress} busy={busy}

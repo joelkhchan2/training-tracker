@@ -1,4 +1,6 @@
 import { applyArenaRun, runArena } from './arena'
+import { weekStart } from './dates'
+import { rulesFor } from './rules'
 import { enchantItem, openChest, rollAffix, sellValue, slotsForItem } from './loot'
 import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
@@ -20,7 +22,9 @@ export type GameAction =
   | { type: 'rerollShop'; payWith: 'token' | 'gp' }
   | { type: 'enchant'; itemId: string }
   | { type: 'reforge'; itemId: string }
-  | { type: 'setQuestTargets'; pushups: QuestTarget; pullups: QuestTarget }
+  | { type: 'setQuestTargets'; pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number }
+  /** Stake GP on hitting this week's session goal (before it is hit). */
+  | { type: 'placeWager'; stake: number }
   | { type: 'arenaFight' }
 
 export interface ActionContext { userId: string; now: string; today: string; snapshot: GameSnapshot }
@@ -46,7 +50,8 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       const chest = snapshot.unopenedChests.find(c => c.key === action.chestKey)
       if (!chest) throw new GameActionError('That chest is not available.')
       const prior = Object.values(state.opened).sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1)).map(o => o.rarity as Rarity)
-      const { opened, item } = openChest({ userId, chestKey: chest.key, floor: chest.floor, luck: snapshot.bonuses.luck, ilvl: chest.ilvl, now, priorRarities: prior })
+      const ownedUniques = new Set(state.items.flatMap(i => (i.unique ? [i.unique.key] : [])))
+      const { opened, item } = openChest({ userId, chestKey: chest.key, floor: chest.floor, luck: snapshot.bonuses.luck, ilvl: chest.ilvl, now, priorRarities: prior, ownedUniques })
       return { ...state, opened: { ...state.opened, [chest.key]: opened }, items: [...state.items, item] }
     }
     case 'equip': {
@@ -143,8 +148,22 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     case 'setQuestTargets': {
       const clean = (t: QuestTarget): QuestTarget => ({ sets: clamp(Math.round(t.sets), 1, 20), reps: clamp(Math.round(t.reps), 1, 500) })
       // Targets apply from today onward; earlier days keep the targets they were judged by.
-      const entry = { from: today, pushups: clean(action.pushups), pullups: clean(action.pullups) }
+      const entry = {
+        from: today, pushups: clean(action.pushups), pullups: clean(action.pullups),
+        ...(action.weeklySessions != null ? { weeklySessions: clamp(Math.round(action.weeklySessions), 1, 7) } : {}),
+        ...(action.steps != null ? { steps: clamp(Math.round(action.steps / 500) * 500, 1000, 50_000) } : {}),
+      }
       return { ...state, questTargetLog: [...state.questTargetLog.filter(e => e.from !== today), entry] }
+    }
+    case 'placeWager': {
+      const week = weekStart(today)
+      const max = rulesFor(today).wager.maxStake
+      const stake = Math.round(action.stake)
+      if (state.wagers.some(w => w.week === week)) throw new GameActionError('You already have a wager this week.')
+      if (snapshot.weeklyStreak.thisWeekSessions >= snapshot.weeklyStreak.goal) throw new GameActionError("This week's goal is already met. Wager next week.")
+      if (!(stake >= 1 && stake <= max)) throw new GameActionError(`Stake between 1 and ${max} GP.`)
+      if (snapshot.gp < stake) throw new GameActionError('Not enough GP.')
+      return { ...state, wagers: [...state.wagers, { week, stake, at: now }] }
     }
     case 'arenaFight': {
       if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')

@@ -62,7 +62,18 @@ export interface QuestTarget { sets: number; reps: number }
 
 /** Quest targets take effect from a local date onward, so changing them never rewrites the
  *  auto-detection of earlier days. */
-export interface QuestTargetEntry { from: string; pushups: QuestTarget; pullups: QuestTarget }
+export interface QuestTargetEntry {
+  from: string
+  pushups: QuestTarget
+  pullups: QuestTarget
+  /** Self-set weekly session goal (defaults to the ruleset's). */
+  weeklySessions?: number
+  /** Self-set daily step goal (defaults to the ruleset's). */
+  steps?: number
+}
+
+/** GP staked on hitting a week's session goal; paid out (x multiplier) when the goal is hit. */
+export interface Wager { week: string; stake: number; at: string }
 
 export interface ArenaClaim {
   at: string
@@ -96,6 +107,7 @@ export interface GameState {
   shop: { date: string; rerolls: number; bought: number[] } | null
   questTargetLog: QuestTargetEntry[]
   arena: ArenaState
+  wagers: Wager[]
 }
 
 export const DEFAULT_QUEST_TARGETS: Omit<QuestTargetEntry, 'from'> = {
@@ -104,14 +116,14 @@ export const DEFAULT_QUEST_TARGETS: Omit<QuestTargetEntry, 'from'> = {
 }
 
 export function emptyGameState(): GameState {
-  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena() }
+  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena(), wagers: [] }
 }
 
 /** Targets in force on a local date: the latest entry with from <= date, else the defaults. */
 export function questTargetsFor(log: QuestTargetEntry[], date: string): Omit<QuestTargetEntry, 'from'> {
   let best: QuestTargetEntry | null = null
   for (const e of log) if (e.from <= date && (!best || e.from >= best.from)) best = e
-  return best ? { pushups: best.pushups, pullups: best.pullups } : DEFAULT_QUEST_TARGETS
+  return best ? { pushups: best.pushups, pullups: best.pullups, weeklySessions: best.weeklySessions, steps: best.steps } : DEFAULT_QUEST_TARGETS
 }
 
 // ---- Engine input (normalized by the data layer from Supabase rows) ----

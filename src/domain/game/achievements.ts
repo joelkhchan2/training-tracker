@@ -87,6 +87,11 @@ for (const [lift, label] of [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift'
 family('Strength', 'pullup.addedMax', [[25, 'uncommon'], [45, 'rare', 'Plate on the Belt'], [70, 'epic'], [90, 'epic', 'Two Plates Hanging'], [135, 'legendary']],
   ({ t }) => `Weighted Pull-up +${t}`, t => `Do a pull-up with +${t} lb added.`)
 
+family('Consistency', 'comebacks', [[1, 'common', 'Welcome Back'], [5, 'uncommon', 'Never Out for Long']], () => '', t => `Return to training after a week or more away${t === 1 ? '' : `, ${t} times`}.`)
+family('Consistency', 'streak.repairs', [[1, 'uncommon', 'Comeback Kid'], [5, 'rare', 'Unbreakable']], () => '', t => `Repair a broken weekly streak${t === 1 ? '' : ` ${t} times`}.`)
+family('Consistency', 'monthly.completed', [[1, 'uncommon', 'Month Conquered'], [6, 'rare', 'Half a Year of Months'], [12, 'epic', 'Twelve for Twelve']], () => '', t => `Complete the monthly session challenge ${t} time${t === 1 ? '' : 's'}.`)
+family('Quests', 'wagers.won', [[1, 'common', 'Put Your Money Where Your Squat Is'], [10, 'uncommon', 'High Roller'], [25, 'rare', 'House Always Loses']], () => '', t => `Win ${t} weekly wager${t === 1 ? '' : 's'}.`)
+
 // ---------------- Bodyweight
 const BW_LABEL = { pushups: 'Push-ups', pullups: 'Pull-ups', chinups: 'Chin-ups', dips: 'Dips' } as const
 family('Bodyweight', 'set.maxReps.pushups', [[10, 'common'], [25, 'uncommon'], [40, 'rare'], [60, 'epic'], [100, 'legendary', 'Hundred Push-ups']], ({ t }) => `${t} Push-ups`, t => `${t} push-ups in one set.`)
@@ -136,8 +141,8 @@ family('Walking & Hiking', 'hike.longestKm', [[10, 'uncommon'], [20, 'rare'], [4
 family('Walking & Hiking', 'walk.km', [[50, 'common'], [500, 'uncommon'], [2000, 'rare']], ({ i }) => `Wanderer ${roman(i)}`, t => `Walk ${fmt(t)} km in total (logged walks).`)
 
 // ---------------- Steps
-family('Steps', 'steps.days10k', [[1, 'common', '10k Day'], [7, 'uncommon'], [30, 'rare'], [100, 'epic'], [365, 'legendary', 'Year of Steps']], ({ i }) => `Stepper ${roman(i)}`, t => `Hit 10,000 steps on ${t} day${t === 1 ? '' : 's'}.`)
-family('Steps', 'steps.streak10k', [[7, 'uncommon', 'Week of Walking'], [30, 'rare'], [100, 'epic']], ({ t }) => `${t}-Day Step Streak`, t => `10,000 steps ${t} days in a row.`)
+family('Steps', 'steps.days10k', [[1, 'common', 'Step Goal Met'], [7, 'uncommon'], [30, 'rare'], [100, 'epic'], [365, 'legendary', 'Year of Steps']], ({ i }) => `Stepper ${roman(i)}`, t => `Hit your daily step goal on ${t} day${t === 1 ? '' : 's'}.`)
+family('Steps', 'steps.streak10k', [[7, 'uncommon', 'Week of Walking'], [30, 'rare'], [100, 'epic']], ({ t }) => `${t}-Day Step Streak`, t => `Hit your step goal ${t} days in a row.`)
 
 // ---------------- Quests
 family('Quests', 'quests.completed', [[1, 'common', 'Quest Accepted'], [50, 'uncommon'], [250, 'rare'], [1000, 'epic']], ({ i }) => `Adventurer ${roman(i)}`, t => `Complete ${t} daily quest${t === 1 ? '' : 's'}.`)

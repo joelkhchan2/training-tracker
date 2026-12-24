@@ -36,11 +36,37 @@ export interface Ruleset {
     dailyClear: number
     critDay: number
     weeklyQuest: number
+    /** First session after a gap of `comebackGapDays`+ days (no punishment for lapses; a
+     *  welcome back instead). */
+    comeback: number
+    comebackGapDays: number
+    /** First session of a calendar month (fresh-start effect). */
+    freshStart: number
+    /** Session XP multiplier for the 1st, 2nd, 3rd+ session of the SAME discipline on one day,
+     *  so splitting one workout into many sessions is not rewarded. */
+    sameDaySessionFactors: [number, number, number]
   }
   gp: { session: number; pr: number; quest: number; dailyClear: number; weeklyQuest: number; levelUpBase: number; levelUpPerLevel: number }
   levelUp: { rerollEvery: number; freezeEvery: number; rareChestEvery: number }
   achievement: Record<Rarity, { xp: number; gp: number; reroll: number; scroll: number; freeze: number; chestFloor: Rarity | null }>
-  weekly: { sessionGoal: number; dailyQuestGoal: number; varietyGoal: number; clearChestFloor: Rarity }
+  weekly: {
+    /** Default weekly session goal; the user can set their own (dated). */
+    sessionGoal: number
+    dailyQuestGoal: number
+    varietyGoal: number
+    restDayGoal: number
+    clearsGoal: number
+    stepDaysGoal: number
+    cardioMinutesGoal: number
+    hardClimbAttemptsGoal: number
+    /** How many rotating quests join the fixed session quest each week. */
+    rotating: number
+    clearChestFloor: Rarity
+  }
+  monthly: { weeksPerMonth: number; xp: number; gp: number; chestFloor: Rarity }
+  wager: { maxStake: number; payoutMultiplier: number }
+  /** Default daily step goal; the user can set their own (dated). */
+  stepGoal: number
   energy: { perSession: number; perQuest: number; cap: number }
 }
 
@@ -53,6 +79,7 @@ export const RULESET_V1: Ruleset = {
     cardioPerMinute: 2, cardioMinuteCap: 120, minutesPerKmFallback: 6,
     pr: 20, prCapPerSession: 3,
     quest: 10, dailyClear: 10, critDay: 30, weeklyQuest: 50,
+    comeback: 50, comebackGapDays: 7, freshStart: 15, sameDaySessionFactors: [1, 0.5, 0.25],
   },
   gp: { session: 10, pr: 5, quest: 3, dailyClear: 5, weeklyQuest: 15, levelUpBase: 20, levelUpPerLevel: 1 },
   levelUp: { rerollEvery: 2, freezeEvery: 5, rareChestEvery: 10 },
@@ -63,7 +90,13 @@ export const RULESET_V1: Ruleset = {
     epic: { xp: 50, gp: 25, reroll: 1, scroll: 1, freeze: 0, chestFloor: 'rare' },
     legendary: { xp: 100, gp: 50, reroll: 1, scroll: 1, freeze: 1, chestFloor: 'epic' },
   },
-  weekly: { sessionGoal: 3, dailyQuestGoal: 10, varietyGoal: 2, clearChestFloor: 'uncommon' },
+  weekly: {
+    sessionGoal: 3, dailyQuestGoal: 10, varietyGoal: 2, restDayGoal: 2, clearsGoal: 3, stepDaysGoal: 5,
+    cardioMinutesGoal: 60, hardClimbAttemptsGoal: 15, rotating: 2, clearChestFloor: 'uncommon',
+  },
+  monthly: { weeksPerMonth: 4, xp: 100, gp: 30, chestFloor: 'rare' },
+  wager: { maxStake: 200, payoutMultiplier: 2 },
+  stepGoal: 10_000,
   energy: { perSession: 10, perQuest: 2, cap: 50 },
 }
 

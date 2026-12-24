@@ -1,7 +1,7 @@
 import { Card } from '../../components/ui/Card'
 import { EQUIP_SLOTS, type GameSnapshot, type Stat as BonusStat } from '../../domain/game'
 import { ProgressBar, RarityName, Stat } from './GameBits'
-import { SLOT_LABEL, formatAffix, formatDate } from './gameUi'
+import { RARITY_BG, SLOT_LABEL, formatAffix, formatDate } from './gameUi'
 
 export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; onGoToBag: () => void }) {
   const { level, stats } = snapshot
@@ -18,6 +18,24 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
           {level.intoLevel.toLocaleString()} / {level.needed.toLocaleString()} XP to level {level.level + 1} · {snapshot.totalXp.toLocaleString()} XP total
         </p>
       </Card>
+
+      {snapshot.nextGoals.length > 0 ? (
+        <Card className="space-y-2">
+          <h3 className="font-semibold text-text">Almost there</h3>
+          <ul className="space-y-2">
+            {snapshot.nextGoals.map(a => (
+              <li key={a.def.key} className="space-y-1">
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <RarityName rarity={a.def.rarity}>{a.def.name}</RarityName>
+                  <span className="shrink-0 text-xs text-muted">{Math.round((a.value / a.def.threshold) * 100)}%</span>
+                </div>
+                <p className="text-xs text-muted">{a.def.desc}</p>
+                <ProgressBar fraction={a.value / a.def.threshold} barClassName={RARITY_BG[a.def.rarity]} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <Card className="space-y-3">
         <h3 className="font-semibold text-text">Ability scores</h3>

@@ -1,7 +1,7 @@
 import { hashString } from './rng'
 import {
   emptyGameState,
-  type ArenaClaim, type EquipEvent, type GameState, type GearItem, type OpenedChest, type Purchase, type QuestTargetEntry, type Sale, type TokenUse,
+  type ArenaClaim, type EquipEvent, type GameState, type GearItem, type OpenedChest, type Purchase, type QuestTargetEntry, type Sale, type TokenUse, type Wager,
 } from './types'
 
 /** The game document is persisted as an append-only event log (game_events), never rewritten.
@@ -17,10 +17,11 @@ export type GameDelta =
   | { t: 'shop'; shop: NonNullable<GameState['shop']> }
   | { t: 'targets'; entry: QuestTargetEntry }
   | { t: 'arena'; claim: ArenaClaim }
+  | { t: 'wager'; wager: Wager }
 
 export interface GameEvent { id: string; at: string; delta: GameDelta }
 
-const KNOWN = new Set(['item', 'opened', 'equip', 'purchase', 'sale', 'tokenUse', 'shop', 'targets', 'arena'])
+const KNOWN = new Set(['item', 'opened', 'equip', 'purchase', 'sale', 'tokenUse', 'shop', 'targets', 'arena', 'wager'])
 
 /** Pure fold. Events are ordered by (at, id); malformed rows are skipped, never thrown on. */
 export function foldEvents(events: readonly GameEvent[]): GameState {
@@ -41,6 +42,7 @@ export function foldEvents(events: readonly GameEvent[]): GameState {
       case 'shop': s.shop = d.shop; break
       case 'targets': s.questTargetLog = [...s.questTargetLog.filter(x => x.from !== d.entry.from), d.entry]; break
       case 'arena': claims.push(d.claim); break
+      case 'wager': if (!s.wagers.some(w => w.week === d.wager.week)) s.wagers.push(d.wager); break
     }
   }
   s.items = [...items.values()]
@@ -64,6 +66,7 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
   const prevTargets = new Set(before.questTargetLog.map(e => JSON.stringify(e)))
   for (const entry of after.questTargetLog) if (!prevTargets.has(JSON.stringify(entry))) out.push({ t: 'targets', entry })
   for (const claim of after.arena.claims.slice(before.arena.claims.length)) out.push({ t: 'arena', claim })
+  for (const wager of after.wagers.slice(before.wagers.length)) out.push({ t: 'wager', wager })
   return out
 }
 
@@ -73,7 +76,7 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
  *  of the same batch is rejected as a duplicate instead of applied twice. */
 export function eventsForAction(deltas: GameDelta[], at: string, batchId: string): GameEvent[] {
   return deltas.map((delta, i) => ({
-    id: delta.t === 'opened' ? `open:${delta.key}` : `${batchId}:${String(i).padStart(3, '0')}`,
+    id: delta.t === 'opened' ? `open:${delta.key}` : delta.t === 'wager' ? `wager:${delta.wager.week}` : `${batchId}:${String(i).padStart(3, '0')}`,
     at,
     delta,
   }))

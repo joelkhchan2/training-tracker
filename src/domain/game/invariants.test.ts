@@ -39,6 +39,17 @@ function richInput(): GameInput {
     sessions.push(sess(`ca${i}`, d, 'cardio'))
     cardio.push({ sessionId: `ca${i}`, activity: ['Running', 'Swimming', 'Rowing', 'Cycling', 'Walking', 'Hiking'][i % 6], durationMinutes: 60, distanceKm: 12 })
   })
+  // Streak repair: hit the goal (3) in the week of Jan 3, miss Jan 10, then goal + 1 (4) from Jan 17.
+  for (const d of ['2028-01-03', '2028-01-04', '2028-01-05', '2028-01-17', '2028-01-18', '2028-01-19', '2028-01-20']) {
+    sessions.push(sess(`r${d}`, d, 'strength'))
+    sets.push(set(`r${d}`, 'Squat', 135, 5))
+  }
+  // Monthly challenge: 12 sessions in Feb 2028 (goal 3 x 4 weeks).
+  for (let k = 1; k <= 12; k++) {
+    const d = `2028-02-${String(k).padStart(2, '0')}`
+    sessions.push(sess(`m${d}`, d, 'strength'))
+    sets.push(set(`m${d}`, 'Squat', 135, 5))
+  }
   sessions.push(sess('big', '2028-03-09', 'strength'))
   for (let k = 0; k < 41; k++) sets.push(set('big', 'Squat', 135, 5))
   sessions.push(sess('home', '2028-03-10', 'strength', 'Home workout'))
@@ -46,7 +57,8 @@ function richInput(): GameInput {
   const checkins = ['2028-03-06', '2028-03-07', '2028-03-08'].map(date => ({ date, steps: 12000, bodyWeight: 155 }))
   const questCompletions = ['2028-03-06', '2028-03-07', '2028-03-08'].flatMap(date => ['pushups', 'pullups'].map(questKey => ({ date, questKey, at: `${date}T20:00:00.000Z` })))
   return {
-    userId: 'u', sessions, sets, climbs, cardio, checkins, questCompletions, state: emptyGameState(),
+    userId: 'u', sessions, sets, climbs, cardio, checkins, questCompletions,
+    state: { ...emptyGameState(), wagers: [{ week: '2028-01-17', stake: 10, at: '2028-01-17T00:00:00.000Z' }] },
     seededPrs: [{ exerciseName: 'Squat', kind: 'e1rm', value: 365, weight: 365, reps: 1, date: '2024-11-26' }],
     today: '2028-03-12', now: '2028-03-12T12:00:00.000Z',
   }
@@ -72,12 +84,14 @@ describe('engine invariants', () => {
     expect(computeGame(b)).toEqual(computeGame(a))
   })
 
-  it('rewards do not depend on the clock: a later "now" changes no XP, GP or unlocks', () => {
+  it('the clock never changes rewards already earned: a later "now" only adds, never alters, past entries', () => {
     const a = computeGame(richInput())
     const b = computeGame({ ...richInput(), today: '2031-06-01', now: '2031-06-01T00:00:00.000Z' })
-    expect(b.totalXp).toBe(a.totalXp)
-    expect(b.gpEarned).toBe(a.gpEarned)
-    expect(b.achievements.map(x => x.unlockedAt)).toEqual(a.achievements.map(x => x.unlockedAt))
+    const cutoff = `${richInput().today}T00:00:00.000Z`
+    const past = (x: typeof a) => x.ledger.filter(e => e.at < cutoff)
+    expect(past(b)).toEqual(past(a))
+    const unlockedBefore = (x: typeof a) => x.achievements.filter(t => t.unlockedAt && t.unlockedAt < cutoff).map(t => [t.def.key, t.unlockedAt])
+    expect(unlockedBefore(b)).toEqual(unlockedBefore(a))
   })
 
   it('every non-meta achievement metric is produced by the engine (catalog and engine cannot drift)', () => {
@@ -189,10 +203,27 @@ describe('pinned rules', () => {
           "rareChestEvery": 10,
           "rerollEvery": 2,
         },
+        "monthly": {
+          "chestFloor": "rare",
+          "gp": 30,
+          "weeksPerMonth": 4,
+          "xp": 100,
+        },
+        "stepGoal": 10000,
+        "wager": {
+          "maxStake": 200,
+          "payoutMultiplier": 2,
+        },
         "weekly": {
+          "cardioMinutesGoal": 60,
           "clearChestFloor": "uncommon",
+          "clearsGoal": 3,
           "dailyQuestGoal": 10,
+          "hardClimbAttemptsGoal": 15,
+          "restDayGoal": 2,
+          "rotating": 2,
           "sessionGoal": 3,
+          "stepDaysGoal": 5,
           "varietyGoal": 2,
         },
         "xp": {
@@ -201,8 +232,11 @@ describe('pinned rules', () => {
           "climbAttempt": 3,
           "climbSend": 5,
           "climbingCap": 300,
+          "comeback": 50,
+          "comebackGapDays": 7,
           "critDay": 30,
           "dailyClear": 10,
+          "freshStart": 15,
           "gradeFactors": [
             3,
             2,
@@ -215,6 +249,11 @@ describe('pinned rules', () => {
           "prCapPerSession": 3,
           "quest": 10,
           "repeatFactor": 0.3,
+          "sameDaySessionFactors": [
+            1,
+            0.5,
+            0.25,
+          ],
           "sessionBonus": 25,
           "strengthPerSet": 10,
           "strengthSetCap": 30,
@@ -389,6 +428,11 @@ describe('event log', () => {
     step({ type: 'openChest', chestKey: chests[2].key })
     step({ type: 'sellMany', maxRarity: 'legendary' })
     step({ type: 'unequip', slot: Object.keys(computeGame({ ...inp, state }).equipped)[0] as 'head' })
+  })
+
+  it('wagers get a per-week id so a second wager the same week collides', () => {
+    const evs = eventsForAction([{ t: 'wager', wager: { week: '2028-01-17', stake: 5, at: 'a' } }], 'a', 'batch')
+    expect(evs[0].id).toBe('wager:2028-01-17')
   })
 
   it('chest opens get deterministic ids so a second device collides instead of double-opening', () => {

@@ -7,10 +7,11 @@ import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat
 import { bodyweightKey, cardioClass, holdKey, liftKey, type LiftKey } from './classify'
 import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
-import { currentEquipped, gpMultiplier, makeBonusTimeline, sumBonuses, xpMultiplier, type Bonuses, type XpCategory } from './loot'
+import { currentEquipped, gpMultiplier, makeBonusTimeline, pityStatus, sumBonuses, xpMultiplier, type Bonuses, type PityStatus, type XpCategory } from './loot'
 import { rollD20, seededRng } from './rng'
 import { rulesFor, type Ruleset } from './rules'
 import { computeStats, type CharacterStats } from './stats'
+import { assignWeeklyQuests, type AssignedQuest, type WeekCounter, type WeeklyQuestKey } from './weekly'
 import {
   DAILY_QUEST_KEYS, EQUIP_SLOTS, questTargetsFor, rarityRank,
   type DailyQuestKey, type EquipSlot, type GameInput, type GameSession, type GameSet, type GearItem, type Rarity,
@@ -24,18 +25,14 @@ import {
  *    selects what is "current": today's quests, this week, equipped gear, energy on hand).
  *  - All tuning comes from the ruleset in force on each event's date (rules.ts). */
 
-export const WEEKLY_QUEST_KEYS = ['w_sessions', 'w_daily', 'w_variety'] as const
-export type WeeklyQuestKey = (typeof WEEKLY_QUEST_KEYS)[number]
-export function weeklyQuestLabel(key: WeeklyQuestKey, r: Ruleset): string {
-  return key === 'w_sessions' ? `Complete ${r.weekly.sessionGoal} sessions`
-    : key === 'w_daily' ? `Complete ${r.weekly.dailyQuestGoal} daily quests`
-      : `Train ${r.weekly.varietyGoal} different disciplines`
-}
-function weeklyTarget(key: WeeklyQuestKey, r: Ruleset): number {
-  return key === 'w_sessions' ? r.weekly.sessionGoal : key === 'w_daily' ? r.weekly.dailyQuestGoal : r.weekly.varietyGoal
-}
+export const DAILY_QUEST_LABELS: Record<DailyQuestKey, string> = { pushups: 'Push-ups', pullups: 'Pull-ups', steps10k: 'Step goal' }
 
-export const DAILY_QUEST_LABELS: Record<DailyQuestKey, string> = { pushups: 'Push-ups', pullups: 'Pull-ups', steps10k: '10,000 steps' }
+/** Self-set goals in force on a date, with ruleset defaults. */
+export function goalsFor(log: GameInput['state']['questTargetLog'], date: string) {
+  const t = questTargetsFor(log, date)
+  const r = rulesFor(date)
+  return { ...t, weeklySessions: t.weeklySessions ?? r.weekly.sessionGoal, steps: t.steps ?? r.stepGoal }
+}
 
 /** Weighted pull-up tiers on (body weight + added) e1RM / body weight. Approximate, own numbers. */
 const WPULLUP_TIERS = [1.0, 1.15, 1.35, 1.6, 1.85]
@@ -44,12 +41,13 @@ const LIFT_STANDARD: Record<LiftKey, string> = { squat: 'Squat', bench: 'Bench P
 
 // ------------------------------------------------------------------ output types
 
-export type RewardKind = 'session' | 'pr' | 'quest' | 'daily_clear' | 'weekly' | 'achievement' | 'level' | 'chest' | 'sale' | 'arena' | 'spend'
+export type RewardKind = 'session' | 'pr' | 'quest' | 'daily_clear' | 'weekly' | 'monthly' | 'bonus' | 'wager' | 'achievement' | 'level' | 'chest' | 'sale' | 'arena' | 'spend'
 export interface RewardEvent { at: string; label: string; xp: number; gp: number; kind: RewardKind }
 export interface ChestGrant { key: string; label: string; earnedAt: string; floor: Rarity | null; ilvl: number }
 export interface AchievementStatus { def: AchievementDef; unlockedAt: string | null; value: number }
 export interface DailyQuestStatus { key: DailyQuestKey; label: string; done: boolean; source: 'tap' | 'auto' | null; target: string }
 export interface WeeklyQuestStatus { key: WeeklyQuestKey; label: string; progress: number; target: number; done: boolean }
+export type { WeeklyQuestKey }
 
 export type Currency = 'gp' | 'reroll' | 'scroll' | 'freeze'
 export interface LedgerEntry { at: string; currency: Currency; amount: number; source: string }
@@ -68,8 +66,19 @@ export interface GameSnapshot {
   chests: ChestGrant[]
   unopenedChests: ChestGrant[]
   achievements: AchievementStatus[]
+  /** Closest locked achievements (goal-gradient: near goals motivate most). */
+  nextGoals: AchievementStatus[]
   unlockedCount: number
-  weeklyStreak: { current: number; best: number; thisWeekSessions: number; goal: number; alive: boolean }
+  weeklyStreak: {
+    current: number; best: number; thisWeekSessions: number; goal: number; alive: boolean
+    /** A streak broken by exactly one missed week that can still be restored this week by
+     *  logging goal + 1 sessions (null when nothing to repair). */
+    repairable: { streak: number; sessionsNeeded: number } | null
+  }
+  monthly: { month: string; sessions: number; goal: number; done: boolean }
+  /** This week's wager, if any. */
+  wager: { stake: number; payout: number; status: 'open' | 'won' | 'lost' } | null
+  goals: { weeklySessions: number; steps: number }
   dailyQuests: DailyQuestStatus[]
   dailyClearStreak: number
   weeklyQuests: WeeklyQuestStatus[]
@@ -77,6 +86,7 @@ export interface GameSnapshot {
   equipped: Partial<Record<EquipSlot, GearItem>>
   bonuses: Bonuses
   inventory: GearItem[]
+  pity: PityStatus
   arena: { energy: number; energyCap: number; energyEarned: number; gearScore: number; hero: HeroCombat; stage: number; maxStage: number; fights: number; bossesCleared: number[] }
   feed: RewardEvent[]
   metrics: Record<string, number>
@@ -88,6 +98,7 @@ type Ev =
   | { type: 'seed'; at: string; order: 0; id: string; pr: GameInput['seededPrs'][number] }
   | { type: 'session'; at: string; order: 1; id: string; s: GameSession }
   | { type: 'quest'; at: string; order: 2; id: string; date: string; key: DailyQuestKey; source: 'tap' | 'auto' }
+  | { type: 'dayEnd'; at: string; order: 3; id: string; date: string }
 
 export function computeGame(input: GameInput): GameSnapshot {
   const { userId, state, today, now } = input
@@ -138,7 +149,7 @@ export function computeGame(input: GameInput): GameSnapshot {
       if (count.pullups >= t.pullups.sets) noteQuest(date, 'pullups', s.at, 'auto')
     }
   }
-  for (const c of input.checkins) if ((c.steps ?? 0) >= 10_000) noteQuest(c.date, 'steps10k', `${c.date}T23:00:00.000Z`, 'auto')
+  for (const c of input.checkins) if ((c.steps ?? 0) >= goalsFor(state.questTargetLog, c.date).steps) noteQuest(c.date, 'steps10k', `${c.date}T23:00:00.000Z`, 'auto')
 
   // ---- event list (stable content ids so input order never matters)
   const events: Ev[] = []
@@ -148,7 +159,23 @@ export function computeGame(input: GameInput): GameSnapshot {
     const [date, key] = k.split('|') as [string, DailyQuestKey]
     events.push({ type: 'quest', at: v.at, order: 2, id: k, date, key, source: v.source })
   }
+  // Day-end markers (for rest days) from the first session up to yesterday. Whether a day was a
+  // rest day is decided from session DATES, never from event order.
+  const sessionDates = new Set(input.sessions.map(s => s.date))
+  const firstDate = [...sessionDates].sort()[0]
+  if (firstDate) for (let d = firstDate; d < today; d = addDays(d, 1)) events.push({ type: 'dayEnd', at: `${d}T23:59:59.999Z`, order: 3, id: d, date: d })
   events.sort((a, b) => cmp(a.at, b.at) || a.order - b.order || cmp(a.id, b.id))
+
+  // Per-week facts known up front from dates (stable regardless of event order).
+  const sessionsPerWeek = new Map<string, number>()
+  const disciplinesPerWeek = new Map<string, Map<string, number>>()
+  for (const s of input.sessions) {
+    const w = weekStart(s.date)
+    sessionsPerWeek.set(w, (sessionsPerWeek.get(w) ?? 0) + 1)
+    const m = disciplinesPerWeek.get(w) ?? new Map<string, number>()
+    m.set(s.discipline, (m.get(s.discipline) ?? 0) + 1)
+    disciplinesPerWeek.set(w, m)
+  }
 
   // ---- running state
   const metrics: Record<string, number> = {}
@@ -250,27 +277,55 @@ export function computeGame(input: GameInput): GameSnapshot {
     for (const b of c.bosses) chests.push({ key: `arena:boss:${b}`, label: `Arena boss chest (stage ${b})`, earnedAt: c.at, floor: b % 50 === 0 ? 'epic' : 'rare', ilvl: curLevel })
   }
 
-  // weekly tracking
-  const weekSessions = new Map<string, number>()
-  const weekDisc = new Map<string, Set<string>>()
-  const weekQuestCount = new Map<string, number>()
-  const weeklyDone = new Map<string, Set<string>>()
-  const dayDisc = new Map<string, Set<string>>()
-  let lastHitWeek: string | null = null
-  let weekStreak = 0
-
-  const completeWeekly = (at: string, week: string, key: WeeklyQuestKey) => {
-    const done = weeklyDone.get(week) ?? new Set<string>()
-    if (done.has(key)) return
-    done.add(key)
-    weeklyDone.set(week, done)
-    add('weekly.questsCompleted', 1)
+  // ---- weekly quests, streak, wagers
+  interface WeekState { assigned: AssignedQuest[]; goal: number; counters: Record<WeekCounter, number>; disciplines: Set<string>; done: Set<WeeklyQuestKey> }
+  const weeks = new Map<string, WeekState>()
+  const weekOf = (week: string): WeekState => {
+    let w = weeks.get(week)
+    if (!w) {
+      const goal = goalsFor(state.questTargetLog, week).weeklySessions
+      const previousSessions = [4, 3, 2, 1].map(k => sessionsPerWeek.get(addDays(week, -7 * k)) ?? 0)
+      // A discipline is "yours" with 2+ sessions in the 8 weeks before (one beep test is not a habit).
+      const recentCounts = new Map<string, number>()
+      for (let k = 1; k <= 8; k++) for (const [d, n] of disciplinesPerWeek.get(addDays(week, -7 * k)) ?? []) recentCounts.set(d, (recentCounts.get(d) ?? 0) + n)
+      const recentDisciplines = new Set([...recentCounts].filter(([, n]) => n >= 2).map(([d]) => d))
+      const assigned = assignWeeklyQuests(userId, { week, rules: rulesFor(week), sessionGoal: goal, previousSessions, recentDisciplines })
+      w = { assigned, goal, counters: { sessions: 0, dailyQuests: 0, disciplines: 0, restDays: 0, clears: 0, stepDays: 0, prs: 0, cardioMinutes: 0, hardClimbAttempts: 0 }, disciplines: new Set(), done: new Set() }
+      weeks.set(week, w)
+    }
+    return w
+  }
+  const bump = (week: string, counter: WeekCounter, amount: number, at: string) => {
+    if (!amount) return
+    const w = weekOf(week)
+    w.counters[counter] += amount
     const r = rulesFor(week)
-    award(at, r.xp.weeklyQuest, r.gp.weeklyQuest, 'quest', `Weekly: ${weeklyQuestLabel(key, r)}`, 'weekly', `weekly:${week}:${key}`)
-    if (done.size === WEEKLY_QUEST_KEYS.length) {
-      chests.push({ key: `weekly:${week}`, label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
+    for (const q of w.assigned) {
+      if (q.counter !== counter || w.done.has(q.key) || w.counters[counter] < q.target) continue
+      w.done.add(q.key)
+      add('weekly.questsCompleted', 1)
+      award(at, r.xp.weeklyQuest, r.gp.weeklyQuest, 'quest', `Weekly: ${q.label}`, 'weekly', `weekly:${week}:${q.key}`)
+      if (w.done.size === w.assigned.length) {
+        chests.push({ key: `weekly:${week}`, label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
+      }
     }
   }
+  let lastHitWeek: string | null = null
+  let weekStreak = 0
+  let pendingRepair: { week: string; restores: number } | null = null
+  const wagersByWeek = new Map(state.wagers.filter(w => w.stake > 0).map(w => [w.week, w]))
+  for (const w of wagersByWeek.values()) credit(w.at, 'gp', -w.stake, `wager:${w.week}`)
+  const wagerOutcome = new Map<string, 'won' | 'void'>()
+  const weekHitAt = new Map<string, string>()
+
+  // monthly challenge + comeback / fresh-start bonuses
+  const monthSessions = new Map<string, number>()
+  const monthsDone = new Set<string>()
+  /** Monthly session goal: the weekly goal in force on the 1st, times weeksPerMonth. */
+  const monthGoal = (month: string) => goalsFor(state.questTargetLog, `${month}-01`).weeklySessions * rulesFor(`${month}-01`).monthly.weeksPerMonth
+  let lastSessionDate: string | null = null
+  const sameDayCount = new Map<string, number>()
+  const dayDisc = new Map<string, Set<string>>()
 
   // PR baselines (history-derived: a PR is a new best after the exercise already has history)
   const bestE1rm = new Map<string, number>()
@@ -337,11 +392,10 @@ export function computeGame(input: GameInput): GameSnapshot {
         stepStreak = lastSteps && daysBetween(lastSteps, ev.date) === 1 ? stepStreak + 1 : 1
         lastSteps = ev.date
         max('steps.streak10k', stepStreak)
+        bump(weekStart(ev.date), 'stepDays', 1, ev.at)
       }
       const week = weekStart(ev.date)
-      const wq = (weekQuestCount.get(week) ?? 0) + 1
-      weekQuestCount.set(week, wq)
-      if (wq >= rulesFor(week).weekly.dailyQuestGoal) completeWeekly(ev.at, week, 'w_daily')
+      bump(week, 'dailyQuests', 1, ev.at)
       if (done.size === DAILY_QUEST_KEYS.length) {
         add('quests.dailyClears', 1)
         clearStreak = lastClear && daysBetween(lastClear, ev.date) === 1 ? clearStreak + 1 : 1
@@ -352,7 +406,14 @@ export function computeGame(input: GameInput): GameSnapshot {
         if (crit) add('quests.critDays', 1)
         award(ev.at, r.xp.dailyClear + (crit ? r.xp.critDay : 0), r.gp.dailyClear, 'quest',
           crit ? `Daily clear: natural 20! (+${r.xp.critDay} XP)` : `Daily clear (d20: ${roll})`, 'daily_clear', `clear:${ev.date}`)
+        bump(week, 'clears', 1, ev.at)
       }
+      checkAchievements(ev.at)
+      continue
+    }
+
+    if (ev.type === 'dayEnd') {
+      if (!sessionDates.has(ev.date)) bump(weekStart(ev.date), 'restDays', 1, ev.at)
       checkAchievements(ev.at)
       continue
     }
@@ -381,12 +442,29 @@ export function computeGame(input: GameInput): GameSnapshot {
     if (ddBefore === 1 && dd.size === 2) add('days.multiDiscipline', 1)
 
     const week = weekStart(s.date)
-    const wd = weekDisc.get(week) ?? new Set<string>()
+    const wk = weekOf(week)
     const tri = (x: Set<string>) => ['strength', 'climbing', 'cardio'].every(d => x.has(d))
-    const triBefore = tri(wd)
-    wd.add(disc)
-    weekDisc.set(week, wd)
-    if (!triBefore && tri(wd)) add('weeks.allThree', 1)
+    const triBefore = tri(wk.disciplines)
+    const discBefore = wk.disciplines.size
+    wk.disciplines.add(disc)
+    if (!triBefore && tri(wk.disciplines)) add('weeks.allThree', 1)
+
+    // Comeback after a lapse (a welcome, not a punishment) and fresh start on a new month.
+    if (lastSessionDate && daysBetween(lastSessionDate, s.date) >= r.xp.comebackGapDays) {
+      add('comebacks', 1)
+      award(at, r.xp.comeback, 0, 'other', `Welcome back after ${daysBetween(lastSessionDate, s.date)} days`, 'bonus', `comeback:${s.id}`)
+    }
+    if (!lastSessionDate || lastSessionDate.slice(0, 7) !== s.date.slice(0, 7)) {
+      if (!lastSessionDate || s.date > lastSessionDate) award(at, r.xp.freshStart, 0, 'other', `Fresh start: first session of ${s.date.slice(0, 7)}`, 'bonus', `fresh:${s.date.slice(0, 7)}`)
+    }
+    if (!lastSessionDate || s.date > lastSessionDate) lastSessionDate = s.date
+
+    // Repeat sessions of the same discipline on the same day earn less (no reward for splitting).
+    const dayKey = `${s.date}|${disc}`
+    const nth = sameDayCount.get(dayKey) ?? 0
+    sameDayCount.set(dayKey, nth + 1)
+    const f = r.xp.sameDaySessionFactors[Math.min(nth, r.xp.sameDaySessionFactors.length - 1)]
+    const sessionLabel = (base: string) => (f < 1 ? `${base} (${Math.round(f * 100)}%: same-day repeat)` : base)
 
     if (disc === 'strength') {
       const sets = (setsBySession.get(s.id) ?? []).filter(isWorkingSet)
@@ -429,7 +507,7 @@ export function computeGame(input: GameInput): GameSnapshot {
         if (hk && (x.durationSeconds ?? 0) > 0) max(`hold.max.${hk}`, x.durationSeconds as number)
       }
       const cap = isHome ? r.xp.homeSetCap : r.xp.strengthSetCap
-      award(at, Math.min(sets.length, cap) * r.xp.strengthPerSet + r.xp.sessionBonus, r.gp.session, 'strength', `${s.sessionType || 'Strength'} session`, 'session', `session:${s.id}`)
+      award(at, Math.round((Math.min(sets.length, cap) * r.xp.strengthPerSet + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'strength', sessionLabel(`${s.sessionType || 'Strength'} session`), 'session', `session:${s.id}`)
 
       let prs = 0
       for (const name of [...sessBest.keys()].sort()) {
@@ -442,6 +520,7 @@ export function computeGame(input: GameInput): GameSnapshot {
         seenExercise.add(name)
         if (isPr) {
           add('pr.count', 1)
+          bump(week, 'prs', 1, at)
           if (prs < r.xp.prCapPerSession) award(at, r.xp.pr, r.gp.pr, 'strength', `PR: ${titleCase(name)}`, 'pr', `pr:${s.id}:${name}`)
           prs++
         }
@@ -470,11 +549,12 @@ export function computeGame(input: GameInput): GameSnapshot {
         add('climb.attempts', att)
         if (share) add('climb.newSends', Math.max(0, share.sends))
         if (maxBefore >= 0 && n >= maxBefore) add('climb.hardAttempts', att)
+        if (maxBefore >= 0 && n >= maxBefore - 1) bump(week, 'hardClimbAttempts', att, at)
         sessionSends += c.count
         if (c.count > 0) max('climb.maxGradePlus1', n + 1)
       }
       max('climb.sessionSends', sessionSends)
-      award(at, Math.min(r.xp.climbingCap, Math.round(raw)) + r.xp.sessionBonus, r.gp.session, 'climbing', `${s.sessionType || 'Climbing'} session`, 'session', `session:${s.id}`)
+      award(at, Math.round((Math.min(r.xp.climbingCap, Math.round(raw)) + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'climbing', sessionLabel(`${s.sessionType || 'Climbing'} session`), 'session', `session:${s.id}`)
     } else if (disc === 'cardio') {
       const rows = cardioBySession.get(s.id) ?? []
       let minutes = 0
@@ -491,29 +571,60 @@ export function computeGame(input: GameInput): GameSnapshot {
       add('cardio.minutes', minutes)
       max('cardio.classes', classesSeen.size)
       if (s.date >= recentFrom) recentCardioMinutes += minutes
-      award(at, Math.min(minutes, r.xp.cardioMinuteCap) * r.xp.cardioPerMinute + r.xp.sessionBonus, r.gp.session, 'cardio',
-        `${rows[0]?.activity ?? s.sessionType ?? 'Cardio'} session`, 'session', `session:${s.id}`)
+      bump(week, 'cardioMinutes', Math.round(minutes), at)
+      award(at, Math.round((Math.min(minutes, r.xp.cardioMinuteCap) * r.xp.cardioPerMinute + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'cardio',
+        sessionLabel(`${rows[0]?.activity ?? s.sessionType ?? 'Cardio'} session`), 'session', `session:${s.id}`)
     } else {
-      award(at, r.xp.sessionBonus, r.gp.session, 'other', `${s.sessionType || 'Session'}`, 'session', `session:${s.id}`)
+      award(at, Math.round(r.xp.sessionBonus * f), Math.round(r.gp.session * f), 'other', sessionLabel(`${s.sessionType || 'Session'}`), 'session', `session:${s.id}`)
     }
 
-    // weekly goal + streak (freezes are consumed from the ledger at the moment they are needed)
-    const wr = rulesFor(week)
-    const ws = (weekSessions.get(week) ?? 0) + 1
-    weekSessions.set(week, ws)
-    if (ws === wr.weekly.sessionGoal) {
+    // monthly challenge
+    const month = s.date.slice(0, 7)
+    const ms = (monthSessions.get(month) ?? 0) + 1
+    monthSessions.set(month, ms)
+    if (!monthsDone.has(month) && ms >= monthGoal(month)) {
+      monthsDone.add(month)
+      add('monthly.completed', 1)
+      const mr = rulesFor(`${month}-01`)
+      award(at, mr.monthly.xp, mr.monthly.gp, 'quest', `Monthly challenge ${month}: ${monthGoal(month)} sessions`, 'monthly', `monthly:${month}`)
+      chests.push({ key: `monthly:${month}`, label: `Monthly challenge chest (${month})`, earnedAt: at, floor: mr.monthly.chestFloor, ilvl: curLevel })
+    }
+
+    // weekly goal, streak (freezes consumed from the ledger when needed), repair, wager
+    bump(week, 'sessions', 1, at)
+    if (wk.disciplines.size > discBefore) bump(week, 'disciplines', 1, at)
+    const ws = wk.counters.sessions
+    if (ws === wk.goal) {
+      weekHitAt.set(week, at)
       if (lastHitWeek == null) weekStreak = 1
       else {
         const missed = weeksBetween(lastHitWeek, week) - 1
         if (missed <= 0) weekStreak += 1
         else if (freezesAt(at) >= missed) { credit(at, 'freeze', -missed, `streak:${week}`); weekStreak += 1 }
-        else weekStreak = 1
+        else {
+          // One missed week can be repaired this week by logging goal + 1 sessions.
+          if (missed === 1 && weekStreak > 0) pendingRepair = { week, restores: weekStreak + 1 }
+          weekStreak = 1
+        }
       }
       lastHitWeek = week
       max('weekly.streak', weekStreak)
-      completeWeekly(at, week, 'w_sessions')
+      const wager = wagersByWeek.get(week)
+      if (wager && wager.at <= at) {
+        const payout = wager.stake * rulesFor(week).wager.payoutMultiplier
+        credit(at, 'gp', payout, `wager:${week}`)
+        wagerOutcome.set(week, 'won')
+        add('wagers.won', 1)
+        feed.push({ at, label: `Wager won: ${wager.stake} GP staked, ${payout} GP back`, xp: 0, gp: payout, kind: 'wager' })
+      }
     }
-    if (wd.size >= wr.weekly.varietyGoal) completeWeekly(at, week, 'w_variety')
+    if (pendingRepair && pendingRepair.week === week && ws === wk.goal + 1) {
+      weekStreak = pendingRepair.restores
+      pendingRepair = null
+      add('streak.repairs', 1)
+      max('weekly.streak', weekStreak)
+      feed.push({ at, label: `Streak repaired: ${weekStreak} weeks`, xp: 0, gp: 0, kind: 'bonus' })
+    }
     checkAchievements(at)
   }
 
@@ -530,34 +641,49 @@ export function computeGame(input: GameInput): GameSnapshot {
     if (p.kind === 'chest') chests.push({ key: p.ref ?? `shop:chest:${i}`, label: 'Shop chest', earnedAt: p.at, floor: null, ilvl: curLevel })
   })
 
+  // ---- wagers placed after the goal was already hit are void (refunded); the action blocks
+  // this, the engine enforces it anyway.
+  for (const w of wagersByWeek.values()) {
+    const hit = weekHitAt.get(w.week)
+    if (hit && w.at > hit && !wagerOutcome.has(w.week)) { credit(w.at, 'gp', w.stake, `wager:${w.week}:void`); wagerOutcome.set(w.week, 'void') }
+  }
+
   // ---- current week / streak
   const curWeek = weekStart(today)
   const total = (c: Currency) => ledger.reduce((s, e) => (e.currency === c ? s + e.amount : s), 0)
+  const curGoals = goalsFor(state.questTargetLog, today)
+  const curWeekState = weekOf(curWeek)
   let alive = false
   let current = 0
+  let repairable: GameSnapshot['weeklyStreak']['repairable'] = null
   if (lastHitWeek) {
     const missed = weeksBetween(lastHitWeek, curWeek) - 1
     if (missed <= 0 || total('freeze') >= missed) { alive = true; current = weekStreak }
+    else if (missed === 1 && weekStreak > 0) repairable = { streak: weekStreak + 1, sessionsNeeded: curWeekState.goal + 1 }
   }
+  if (pendingRepair && pendingRepair.week === curWeek) repairable = { streak: pendingRepair.restores, sessionsNeeded: curWeekState.goal + 1 }
 
   const tToday = questTargetsFor(state.questTargetLog, today)
   const todayDone = dayDone.get(today) ?? new Set<DailyQuestKey>()
   const dailyQuests: DailyQuestStatus[] = DAILY_QUEST_KEYS.map(key => ({
     key,
-    label: DAILY_QUEST_LABELS[key],
+    label: key === 'steps10k' ? `${curGoals.steps.toLocaleString('en-US')} steps` : DAILY_QUEST_LABELS[key],
     done: todayDone.has(key),
     source: questAt.get(`${today}|${key}`)?.source ?? null,
-    target: key === 'steps10k' ? '10,000 steps' : `${tToday[key].sets} x ${tToday[key].reps}`,
+    target: key === 'steps10k' ? `${curGoals.steps.toLocaleString('en-US')} steps` : `${tToday[key].sets} x ${tToday[key].reps}`,
   }))
   const dailyClearAlive = lastClear && daysBetween(lastClear, today) <= 1 ? clearStreak : 0
 
-  const wRules = rulesFor(curWeek)
-  const wDone = weeklyDone.get(curWeek) ?? new Set<string>()
-  const weeklyQuests: WeeklyQuestStatus[] = WEEKLY_QUEST_KEYS.map(key => {
-    const target = weeklyTarget(key, wRules)
-    const progress = key === 'w_sessions' ? weekSessions.get(curWeek) ?? 0 : key === 'w_daily' ? weekQuestCount.get(curWeek) ?? 0 : weekDisc.get(curWeek)?.size ?? 0
-    return { key, label: weeklyQuestLabel(key, wRules), progress: Math.min(progress, target), target, done: wDone.has(key) }
-  })
+  const weeklyQuests: WeeklyQuestStatus[] = curWeekState.assigned.map(q => ({
+    key: q.key, label: q.label, target: q.target,
+    progress: Math.min(curWeekState.counters[q.counter], q.target),
+    done: curWeekState.done.has(q.key),
+  }))
+  const curMonth = today.slice(0, 7)
+  const curWager = wagersByWeek.get(curWeek)
+  const wagerStatus: GameSnapshot['wager'] = curWager
+    ? { stake: curWager.stake, payout: curWager.stake * rulesFor(curWeek).wager.payoutMultiplier, status: wagerOutcome.get(curWeek) === 'won' ? 'won' : 'open' }
+    : null
 
   const level = levelFromXp(totalXp)
   const gpEarned = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 ? s + e.amount : s), 0)
@@ -578,6 +704,7 @@ export function computeGame(input: GameInput): GameSnapshot {
 
   return {
     rules: nowRules,
+    pity: pityStatus(Object.values(state.opened).sort((a, b) => cmp(a.openedAt, b.openedAt)).map(o => o.rarity)),
     totalXp,
     level,
     xpByCategory,
@@ -590,8 +717,15 @@ export function computeGame(input: GameInput): GameSnapshot {
     chests: [...chests].sort((a, b) => cmp(a.earnedAt, b.earnedAt) || cmp(a.key, b.key)),
     unopenedChests: chests.filter(c => !openedKeys.has(c.key)).sort((a, b) => cmp(a.earnedAt, b.earnedAt) || cmp(a.key, b.key)),
     achievements,
+    nextGoals: achievements
+      .filter(a => !a.unlockedAt && !a.def.hidden && !a.def.meta && a.value > 0 && a.value < a.def.threshold)
+      .sort((a, b) => b.value / b.def.threshold - a.value / a.def.threshold || cmp(a.def.key, b.def.key))
+      .slice(0, 3),
     unlockedCount: unlocked.size,
-    weeklyStreak: { current, best: metrics['weekly.streak'] ?? 0, thisWeekSessions: weekSessions.get(curWeek) ?? 0, goal: wRules.weekly.sessionGoal, alive },
+    weeklyStreak: { current, best: metrics['weekly.streak'] ?? 0, thisWeekSessions: curWeekState.counters.sessions, goal: curWeekState.goal, alive, repairable },
+    monthly: { month: curMonth, sessions: monthSessions.get(curMonth) ?? 0, goal: monthGoal(curMonth), done: monthsDone.has(curMonth) },
+    wager: wagerStatus,
+    goals: { weeklySessions: curGoals.weeklySessions, steps: curGoals.steps },
     dailyQuests,
     dailyClearStreak: dailyClearAlive,
     weeklyQuests,

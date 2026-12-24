@@ -63,7 +63,12 @@ export function BagTab({ snapshot, busy, run, onOpenChest }: BagTabProps) {
           </ul>
         )}
         {chests.length > 15 ? <p className="text-xs text-muted">+{chests.length - 15} more</p> : null}
-        <p className="text-xs text-muted">d20 + luck: 1-10 common, 11-15 uncommon, 16-18 rare, 19 epic. A natural 20 confirmed with 15+ is legendary. Guaranteed epic within 15 chests, legendary within 50.</p>
+        <p className="text-xs text-muted">
+          Odds: d20 + luck. 1-10 common, 11-15 uncommon, 16-18 rare, 19 epic; a natural 20 confirmed with 15+ is legendary.
+          Pity now: epic guaranteed within {snapshot.pity.epicGuaranteedIn} chest{snapshot.pity.epicGuaranteedIn === 1 ? '' : 's'}, legendary within {snapshot.pity.legendaryGuaranteedIn}
+          {snapshot.pity.softBonus > 0 ? `; soft pity is adding +${snapshot.pity.softBonus} to your next roll` : ''}.
+          Every 6 chests cover all 6 slots, and you will not get a duplicate legendary until you have found them all.
+        </p>
       </Card>
 
       <Card className="space-y-3">

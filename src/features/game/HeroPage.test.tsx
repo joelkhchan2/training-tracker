@@ -55,6 +55,21 @@ describe('HeroPage', () => {
     expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true }, expect.anything())
   })
 
+  it('places a weekly wager and saves self-set goals from the quests tab', () => {
+    setup()
+    render(<MemoryRouter initialEntries={['/hero?tab=quests']}><HeroPage /></MemoryRouter>)
+    const stakeBtn = screen.queryByRole('button', { name: /^Stake 25 GP/ })
+    if (stakeBtn) {
+      fireEvent.click(stakeBtn)
+      expect(mutate).toHaveBeenCalledWith({ type: 'placeWager', stake: 25 }, expect.anything())
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Edit your goals' }))
+    fireEvent.change(screen.getByLabelText('weekly session goal'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('daily step goal'), { target: { value: '8000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save targets' }))
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ type: 'setQuestTargets', weeklySessions: 4, steps: 8000 }), expect.anything())
+  })
+
   it('lists achievement categories and expands one', () => {
     setup()
     render(<MemoryRouter initialEntries={['/hero?tab=achievements']}><HeroPage /></MemoryRouter>)

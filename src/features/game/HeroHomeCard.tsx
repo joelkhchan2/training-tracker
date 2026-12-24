@@ -33,6 +33,11 @@ export function HeroHomeCard() {
           </button>
         ))}
       </div>
+      {snapshot.weeklyStreak.repairable ? (
+        <p className="text-xs text-orange-500">Repair your {snapshot.weeklyStreak.repairable.streak}-week streak: {snapshot.weeklyStreak.repairable.sessionsNeeded} sessions this week.</p>
+      ) : snapshot.nextGoals[0] ? (
+        <p className="text-xs text-muted">Almost there: {snapshot.nextGoals[0].def.name} ({Math.round((snapshot.nextGoals[0].value / snapshot.nextGoals[0].def.threshold) * 100)}%)</p>
+      ) : null}
       {chests > 0 ? (
         <button type="button" className="w-full rounded-xl border border-orange-500/70 py-2 text-sm font-semibold text-orange-500" onClick={() => nav('/hero?tab=bag')}>
           {chests} chest{chests === 1 ? '' : 's'} to open

@@ -126,10 +126,12 @@ export const UNIQUES: readonly UniqueDef[] = [
   { key: 'squat_greaves', name: 'Greaves of the Squat Rack', slot: 'legs', affixes: [{ stat: 'xp_strength', value: 6 }, { stat: 'xp_all', value: 3 }], flavor: 'Below parallel, always.' },
 ]
 
-export function generateItem(opts: { id: string; rng: Rng; rarity: Rarity; ilvl: number; source: string; at: string; slot?: GearSlot }): GearItem {
+export function generateItem(opts: { id: string; rng: Rng; rarity: Rarity; ilvl: number; source: string; at: string; slot?: GearSlot; ownedUniques?: ReadonlySet<string> }): GearItem {
   const { id, rng, rarity, ilvl, source, at } = opts
   if (rarity === 'legendary') {
-    const u = pick(rng, UNIQUES)
+    // Collection bag: no duplicate legendary until every unique has been found once.
+    const fresh = UNIQUES.filter(u => !opts.ownedUniques?.has(u.key))
+    const u = pick(rng, fresh.length > 0 ? fresh : UNIQUES)
     const extra = rollAffix(rng, 'legendary', u.affixes.map(a => a.stat))
     return { id, slot: u.slot, rarity, name: u.name, ilvl, affixes: [...u.affixes, extra], unique: { key: u.key, flavor: u.flavor }, enchantCount: 0, source, acquiredAt: at }
   }
@@ -146,6 +148,34 @@ export function generateItem(opts: { id: string; rng: Rng; rarity: Rarity; ilvl:
 
 export const EPIC_PITY = 15
 export const LEGENDARY_PITY = 50
+/** Soft pity: from this many chests without an epic, each further dry chest adds +1 to the roll
+ *  (Genshin-style), so droughts end gradually instead of only at the hard cap. */
+export const SOFT_PITY_START = 8
+
+const ALL_SLOTS: readonly GearSlot[] = ['head', 'chest', 'hands', 'legs', 'feet', 'trinket']
+
+/** Slot shuffle bag: every 6 chests cover all 6 slots once, in a seeded order per cycle, so you
+ *  never get five helmets in a row. */
+export function slotFromBag(userId: string, n: number): GearSlot {
+  const cycle = Math.floor(n / ALL_SLOTS.length)
+  const rng = seededRng(`${userId}:slotbag:${cycle}`)
+  const order = ALL_SLOTS.map(s => ({ s, k: rng() })).sort((a, b) => a.k - b.k).map(x => x.s)
+  return order[n % ALL_SLOTS.length]
+}
+
+export interface PityStatus { sinceEpic: number; sinceLegendary: number; epicGuaranteedIn: number; legendaryGuaranteedIn: number; softBonus: number }
+
+export function pityStatus(priorRarities: Rarity[]): PityStatus {
+  const sinceEpic = countSince(priorRarities, r => rarityRank(r) >= rarityRank('epic'))
+  const sinceLegendary = countSince(priorRarities, r => r === 'legendary')
+  return {
+    sinceEpic,
+    sinceLegendary,
+    epicGuaranteedIn: Math.max(1, EPIC_PITY - sinceEpic),
+    legendaryGuaranteedIn: Math.max(1, LEGENDARY_PITY - sinceLegendary),
+    softBonus: Math.max(0, sinceEpic - SOFT_PITY_START + 1),
+  }
+}
 
 const CHEST_GP: Record<Rarity, [number, number]> = {
   common: [5, 15], uncommon: [10, 25], rare: [20, 40], epic: [40, 80], legendary: [100, 200],
@@ -166,13 +196,14 @@ export interface ChestOpenResult { opened: OpenedChest; item: GearItem }
 /** Opens a chest deterministically. `priorRarities` are the rarities of previously opened chests,
  *  oldest first, for bad-luck protection. */
 export function openChest(opts: {
-  userId: string; chestKey: string; floor: Rarity | null; luck: number; ilvl: number; now: string; priorRarities: Rarity[]
+  userId: string; chestKey: string; floor: Rarity | null; luck: number; ilvl: number; now: string; priorRarities: Rarity[]; ownedUniques?: ReadonlySet<string>
 }): ChestOpenResult {
   const { userId, chestKey, floor, luck, ilvl, now, priorRarities } = opts
   const rng = seededRng(`${userId}:chest:${chestKey}`)
   const natural = rollD20(rng)
   const confirm = natural === 20 ? rollD20(rng) : null
-  const modified = Math.min(20, natural + luck)
+  const soft = pityStatus(priorRarities).softBonus
+  const modified = Math.min(20, natural + luck + soft)
   let rarity = rarityFromRoll(natural, modified, confirm, luck)
   if (floor && rarityRank(floor) > rarityRank(rarity)) rarity = floor
 
@@ -183,7 +214,7 @@ export function openChest(opts: {
   else if (rarityRank(rarity) < rarityRank('epic') && sinceEpic >= EPIC_PITY - 1) { rarity = 'epic'; pity = true }
 
   const itemId = `item:${chestKey}`
-  const item = generateItem({ id: itemId, rng, rarity, ilvl, source: chestKey, at: now })
+  const item = generateItem({ id: itemId, rng, rarity, ilvl, source: chestKey, at: now, slot: slotFromBag(userId, priorRarities.length), ownedUniques: opts.ownedUniques })
   const [gmin, gmax] = CHEST_GP[rarity]
   const gp = randInt(rng, gmin, gmax)
   const rerollTokens = rng() < 0.25 ? 1 : 0
