@@ -17,21 +17,30 @@ export function ShopTab({ snapshot, state, userId, today, now, busy, run }: Shop
   const shop = shopForToday(state, today)
   const discount = snapshot.bonuses.shop_discount
   const offers = gearStock({ userId, date: today, rerolls: shop.rerolls, ilvl: snapshot.level.level, discountPct: discount, bought: shop.bought, now })
-  const consumables = consumableOffers(discount)
+  const consumables = consumableOffers(discount, snapshot.level.level)
   const rerollCost = shopRerollGpCost(shop.rerolls)
 
   return (
     <div className="space-y-4">
       <Card className="flex items-baseline justify-between">
-        <span className="text-sm text-muted">Your purse</span>
+        <span className="text-sm text-muted">Your purse (GP = gold pieces)</span>
         <span className="text-xl font-bold text-text">{snapshot.gp.toLocaleString()} GP</span>
       </Card>
 
       <Card className="space-y-3">
         <div className="flex items-baseline justify-between">
           <h3 className="font-semibold text-text">Today's gear</h3>
-          {discount > 0 ? <span className="text-xs text-green-500">-{discount}% from gear</span> : null}
+          {discount > 0 ? <span className="text-xs text-[var(--rarity-uncommon)]">-{discount}% from gear</span> : null}
         </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Button size="sm" variant="secondary" disabled={busy || snapshot.rerollTokens < 1} onClick={() => run({ type: 'rerollShop', payWith: 'token' })}>
+            Reroll: 1 token ({Math.max(0, snapshot.rerollTokens)})
+          </Button>
+          <Button size="sm" variant="secondary" disabled={busy || snapshot.gp < rerollCost} onClick={() => run({ type: 'rerollShop', payWith: 'gp' })}>
+            Reroll: {rerollCost} GP
+          </Button>
+        </div>
+        <p className="text-xs text-muted">New stock every day. Each GP reroll today costs double the last (max 320). Item level grows with your hero level.</p>
         <ul className="space-y-2">
           {offers.map(o => (
             <li key={o.item.id} className={o.sold ? 'opacity-50' : ''}>
@@ -43,15 +52,6 @@ export function ShopTab({ snapshot, state, userId, today, now, busy, run }: Shop
             </li>
           ))}
         </ul>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" disabled={busy || snapshot.rerollTokens < 1} onClick={() => run({ type: 'rerollShop', payWith: 'token' })}>
-            Reroll (1 token · {snapshot.rerollTokens} left)
-          </Button>
-          <Button size="sm" variant="secondary" disabled={busy || snapshot.gp < rerollCost} onClick={() => run({ type: 'rerollShop', payWith: 'gp' })}>
-            Reroll ({rerollCost} GP)
-          </Button>
-        </div>
-        <p className="text-xs text-muted">Stock refreshes daily. Each GP reroll today costs double the last (max 320).</p>
       </Card>
 
       <Card className="space-y-2">
@@ -62,8 +62,11 @@ export function ShopTab({ snapshot, state, userId, today, now, busy, run }: Shop
               <div className="min-w-0">
                 <p className="text-sm font-medium text-text">{c.label}</p>
                 <p className="text-xs text-muted">{c.desc}</p>
+                {c.kind === 'streak_freeze' && snapshot.streakFreezes >= snapshot.rules.freezeCap ? <p className="text-xs text-muted">You hold the maximum of {snapshot.rules.freezeCap}.</p> : null}
               </div>
-              <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={busy || snapshot.gp < c.price} onClick={() => run({ type: 'buyConsumable', kind: c.kind })}>{c.price} GP</Button>
+              <Button size="sm" className="shrink-0 whitespace-nowrap" aria-label={`Buy ${c.label} for ${c.price} GP`}
+                disabled={busy || snapshot.gp < c.price || (c.kind === 'streak_freeze' && snapshot.streakFreezes >= snapshot.rules.freezeCap)}
+                onClick={() => run({ type: 'buyConsumable', kind: c.kind })}>{c.price} GP</Button>
             </li>
           ))}
         </ul>

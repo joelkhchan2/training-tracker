@@ -1,26 +1,31 @@
 import type { Affix, EquipSlot, GearSlot, Rarity } from '../../domain/game'
 
+// Colours come from CSS variables (index.css) so light themes get darker, readable shades.
 export const RARITY_TEXT: Record<Rarity, string> = {
-  common: 'text-zinc-400',
-  uncommon: 'text-green-500',
-  rare: 'text-blue-500',
-  epic: 'text-purple-500',
-  legendary: 'text-orange-500',
+  common: 'text-[var(--rarity-common)]',
+  uncommon: 'text-[var(--rarity-uncommon)]',
+  rare: 'text-[var(--rarity-rare)]',
+  epic: 'text-[var(--rarity-epic)]',
+  legendary: 'text-[var(--rarity-legendary)]',
 }
 export const RARITY_BORDER: Record<Rarity, string> = {
-  common: 'border-zinc-400/50',
-  uncommon: 'border-green-500/60',
-  rare: 'border-blue-500/60',
-  epic: 'border-purple-500/70',
-  legendary: 'border-orange-500/80',
+  common: 'border-[var(--rarity-common)]',
+  uncommon: 'border-[var(--rarity-uncommon)]',
+  rare: 'border-[var(--rarity-rare)]',
+  epic: 'border-[var(--rarity-epic)]',
+  legendary: 'border-[var(--rarity-legendary)]',
 }
 export const RARITY_BG: Record<Rarity, string> = {
-  common: 'bg-zinc-400',
-  uncommon: 'bg-green-500',
-  rare: 'bg-blue-500',
-  epic: 'bg-purple-500',
-  legendary: 'bg-orange-500',
+  common: 'bg-[var(--rarity-common)]',
+  uncommon: 'bg-[var(--rarity-uncommon)]',
+  rare: 'bg-[var(--rarity-rare)]',
+  epic: 'bg-[var(--rarity-epic)]',
+  legendary: 'bg-[var(--rarity-legendary)]',
 }
+/** Text colour for warnings/highlights in the game UI (orange on dark, dark orange on light). */
+export const HIGHLIGHT_TEXT = 'text-[var(--rarity-legendary)]'
+export const HIGHLIGHT_BORDER = 'border-[var(--rarity-legendary)]'
+
 export function rarityLabel(r: Rarity): string { return r.charAt(0).toUpperCase() + r.slice(1) }
 
 export function formatAffix(a: Affix): string {
@@ -37,8 +42,17 @@ export function formatAffix(a: Affix): string {
 }
 
 export const SLOT_LABEL: Record<EquipSlot | GearSlot, string> = {
-  head: 'Head', chest: 'Chest', hands: 'Hands', legs: 'Legs', feet: 'Feet', trinket: 'Trinket', trinket1: 'Trinket', trinket2: 'Trinket',
+  head: 'Head', chest: 'Chest', hands: 'Hands', legs: 'Legs', feet: 'Feet', trinket: 'Trinket', trinket1: 'Trinket (left)', trinket2: 'Trinket (right)',
 }
+
+export function formatMonth(month: string): string {
+  const d = new Date(`${month}-01T12:00:00`)
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'long' })
+}
+
+/** How long to ignore taps after a dialog closes or a button changes in place, so a fast double
+ *  tap cannot land on whatever is underneath. */
+export const TAP_GUARD_MS = 450
 
 export function formatDate(iso: string): string {
   const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso)

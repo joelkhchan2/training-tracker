@@ -58,7 +58,7 @@ function richInput(): GameInput {
   const questCompletions = ['2028-03-06', '2028-03-07', '2028-03-08'].flatMap(date => ['pushups', 'pullups'].map(questKey => ({ date, questKey, at: `${date}T20:00:00.000Z` })))
   return {
     userId: 'u', sessions, sets, climbs, cardio, checkins, questCompletions,
-    state: { ...emptyGameState(), wagers: [{ week: '2028-01-17', stake: 10, at: '2028-01-17T00:00:00.000Z' }] },
+    state: { ...emptyGameState(), wagers: [{ week: '2028-01-17', stake: 10, at: '2028-01-17T00:00:00.000Z', date: '2028-01-17' }] },
     seededPrs: [{ exerciseName: 'Squat', kind: 'e1rm', value: 365, weight: 365, reps: 1, date: '2024-11-26' }],
     today: '2028-03-12', now: '2028-03-12T12:00:00.000Z',
   }
@@ -188,6 +188,7 @@ describe('pinned rules', () => {
           "perQuest": 2,
           "perSession": 10,
         },
+        "freezeCap": 3,
         "gp": {
           "dailyClear": 5,
           "levelUpBase": 20,
@@ -201,13 +202,23 @@ describe('pinned rules', () => {
         "levelUp": {
           "freezeEvery": 5,
           "rareChestEvery": 10,
-          "rerollEvery": 2,
+          "rerollEvery": 5,
         },
         "monthly": {
           "chestFloor": "rare",
           "gp": 30,
           "weeksPerMonth": 4,
           "xp": 100,
+        },
+        "plausible": {
+          "maxBodyWeight": 700,
+          "maxGrade": 17,
+          "maxHoldSeconds": 14400,
+          "maxKm": 1000,
+          "maxMinutes": 1440,
+          "maxReps": 1000,
+          "maxWeight": 1500,
+          "minBodyWeight": 60,
         },
         "stepGoal": 10000,
         "wager": {
@@ -243,16 +254,17 @@ describe('pinned rules', () => {
             1,
             0.5,
           ],
-          "homeSetCap": 10,
+          "homeSetCap": 20,
           "minutesPerKmFallback": 6,
           "pr": 20,
-          "prCapPerSession": 3,
+          "prCapPerDay": 3,
           "quest": 10,
           "repeatFactor": 0.3,
           "sameDaySessionFactors": [
             1,
             0.5,
             0.25,
+            0,
           ],
           "sessionBonus": 25,
           "strengthPerSet": 10,
@@ -424,14 +436,16 @@ describe('event log', () => {
     step({ type: 'setQuestTargets', pushups: { sets: 3, reps: 21 }, pullups: { sets: 3, reps: 6 } })
     step({ type: 'setQuestTargets', pushups: { sets: 3, reps: 22 }, pullups: { sets: 3, reps: 6 } })
     step({ type: 'arenaFight' })
+    const eqSlot = Object.entries(computeGame({ ...inp, state, now: '2030-01-01T00:00:00.000Z' }).equipped).find(([, i]) => i?.id === state.items[0].id)?.[0]
+    if (eqSlot) step({ type: 'unequip', slot: eqSlot as 'head' })
     step({ type: 'sell', itemId: state.items[0].id })
     step({ type: 'openChest', chestKey: chests[2].key })
     step({ type: 'sellMany', maxRarity: 'legendary' })
-    step({ type: 'unequip', slot: Object.keys(computeGame({ ...inp, state }).equipped)[0] as 'head' })
+    step({ type: 'unequip', slot: Object.keys(computeGame({ ...inp, state, now: '2030-01-01T00:00:00.000Z' }).equipped)[0] as 'head' })
   })
 
   it('wagers get a per-week id so a second wager the same week collides', () => {
-    const evs = eventsForAction([{ t: 'wager', wager: { week: '2028-01-17', stake: 5, at: 'a' } }], 'a', 'batch')
+    const evs = eventsForAction([{ t: 'wager', wager: { week: '2028-01-17', stake: 5, at: 'a', date: '2028-01-17' } }], 'a', 'batch')
     expect(evs[0].id).toBe('wager:2028-01-17')
   })
 

@@ -86,17 +86,18 @@ export function monsterFor(stage: number): Monster {
 }
 
 const RARITY_SCORE = [1, 2, 4, 7, 12]
-/** Gear score: rarity-weighted, lightly scaled by item level. */
+/** Gear score: rarity-weighted, item level counts up to 50, so gear cannot outgrow real stats. */
 export function gearScore(items: GearItem[]): number {
-  return Math.round(items.reduce((s, it) => s + RARITY_SCORE[rarityRank(it.rarity)] * (1 + it.ilvl / 25), 0) * 10) / 10
+  return Math.round(items.reduce((s, it) => s + RARITY_SCORE[rarityRank(it.rarity)] * (1 + Math.min(it.ilvl, 50) / 50), 0) * 10) / 10
 }
 
 export interface HeroCombat { hp: number; atk: number; crit: number; dodge: number }
 
 export function heroCombat(p: { str: number; dex: number; con: number; level: number; gear: number }): HeroCombat {
   return {
-    atk: Math.round((4 + 1.5 * p.str + 0.6 * p.level + 0.5 * p.gear) * 10) / 10,
-    hp: Math.round(40 + 6 * p.con + 4 * p.level + 2 * p.gear),
+    // Real ability scores are the biggest lever; level and gear help but flatten out.
+    atk: Math.round(2 + 2.2 * p.str + 4 * Math.sqrt(p.level) + 0.5 * p.gear),
+    hp: Math.round(30 + 9 * p.con + 20 * Math.sqrt(p.level) + 2 * p.gear),
     crit: Math.min(0.4, 0.05 + Math.max(0, p.dex - 10) * 0.015),
     dodge: Math.min(0.25, Math.max(0, p.dex - 10) * 0.01),
   }
@@ -176,7 +177,7 @@ export function applyArenaRun(arena: ArenaState, run: ArenaRun): ArenaState {
 export interface EnergyEvent { at: string; amount: number; cap: number }
 
 /** Energy available at the end, folding earn events (capped bank) and claim spends in time order. */
-export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { available: number; earnedTotal: number } {
+export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { available: number; earnedTotal: number; debt: number } {
   const ev = [
     ...earn.map(e => ({ at: e.at, d: e.amount, spend: false, cap: e.cap })),
     ...claims.map(c => ({ at: c.at, d: -c.fights, spend: true, cap: Infinity })),
@@ -184,8 +185,11 @@ export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { avai
   let bank = 0
   let earnedTotal = 0
   for (const e of ev) {
-    if (e.spend) bank = Math.max(0, bank + e.d)
+    // No floor on spends: if energy that paid for fights is later taken back (a quest undone, a
+    // session deleted), the bank goes into debt and future training repays it first. Clamping
+    // here would let undo-and-redo mint free fights.
+    if (e.spend) bank += e.d
     else { earnedTotal += e.d; bank = Math.min(e.cap, bank + e.d) }
   }
-  return { available: bank, earnedTotal }
+  return { available: Math.max(0, bank), earnedTotal, debt: Math.max(0, -bank) }
 }

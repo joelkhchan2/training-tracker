@@ -101,7 +101,7 @@ describe('loot', () => {
     expect(xpMultiplier(b, 'strength')).toBe(1.25)
   })
   it('applies bonuses only from the time an item was equipped', () => {
-    const item = { id: 'i', slot: 'head' as const, rarity: 'rare' as const, name: 'x', ilvl: 1, affixes: [{ stat: 'gp' as const, value: 10 }], enchantCount: 0, source: 's', acquiredAt: 'a' }
+    const item = { id: 'i', slot: 'head' as const, rarity: 'rare' as const, name: 'x', ilvl: 1, affixes: [{ stat: 'gp' as const, value: 10 }], enchantCount: 0, source: 's', acquiredAt: '2025-12-01' }
     const at = makeBonusTimeline([{ slot: 'head', itemId: 'i', at: '2026-02-01' }], [item])
     expect(at('2026-01-01').gp).toBe(0)
     expect(at('2026-03-01').gp).toBe(10)
@@ -155,10 +155,11 @@ describe('computeGame', () => {
   it('tracks the weekly streak and consumes freezes for a missed week', () => {
     const weeks = ['2026-11-02', '2026-11-09', '2026-11-23'] // 16th week missed
     const sessions = weeks.flatMap((w, i) => [0, 1, 2].map(d => sess(`w${i}d${d}`, addDaysIso(w, d))))
-    const noFreeze = computeGame(input({ sessions, today: '2026-11-25' }))
+    const sets = sessions.map(x => set(x.id, 'Squat', 135, 5))
+    const noFreeze = computeGame(input({ sessions, sets, today: '2026-11-25' }))
     expect(noFreeze.weeklyStreak.best).toBe(2)
     const state: GameState = { ...emptyGameState(), purchases: [{ at: '2026-11-01T00:00:00.000Z', kind: 'streak_freeze', cost: 0 }] }
-    const withFreeze = computeGame(input({ sessions, state, today: '2026-11-25' }))
+    const withFreeze = computeGame(input({ sessions, sets, state, today: '2026-11-25' }))
     expect(withFreeze.weeklyStreak.best).toBe(3)
     expect(withFreeze.streakFreezes).toBe(0)
   })
@@ -183,6 +184,10 @@ describe('actions', () => {
     state = applyGameAction(state, { type: 'equip', itemId: item.id }, ctxFor(state))
     expect(Object.values(ctxFor(state).snapshot.equipped).map(i => i?.id)).toContain(item.id)
     const gpBefore = ctxFor(state).snapshot.gp
+    // An equipped item must be unequipped before it can be sold.
+    expect(() => applyGameAction(state, { type: 'sell', itemId: item.id }, ctxFor(state))).toThrow('Unequip it before selling.')
+    const slot = Object.entries(ctxFor(state).snapshot.equipped).find(([, i]) => i?.id === item.id)![0] as 'head'
+    state = applyGameAction(state, { type: 'unequip', slot }, ctxFor(state))
     state = applyGameAction(state, { type: 'sell', itemId: item.id }, ctxFor(state))
     const after = ctxFor(state).snapshot
     expect(after.gp).toBeGreaterThan(gpBefore)

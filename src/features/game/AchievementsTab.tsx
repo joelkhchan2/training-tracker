@@ -23,7 +23,7 @@ function AchievementRow({ a, rules }: { a: AchievementStatus; rules: Ruleset }) 
         <p className="text-xs text-muted">Unlocked {formatDate(unlockedAt)} · {reward}</p>
       ) : secret ? null : (
         <div className="mt-1 space-y-0.5">
-          <ProgressBar fraction={value / def.threshold} barClassName={RARITY_BG[def.rarity]} />
+          <ProgressBar fraction={value / def.threshold} barClassName={RARITY_BG[def.rarity]} label={def.name} />
           <p className="text-xs text-muted">{fmt(value)} / {fmt(def.threshold)} · {reward}</p>
         </div>
       )}
@@ -53,11 +53,11 @@ export function AchievementsTab({ snapshot }: { snapshot: GameSnapshot }) {
     <div className="space-y-4">
       <Card className="space-y-2">
         <p className="text-sm text-text"><span className="text-2xl font-bold">{snapshot.unlockedCount}</span> / {total} unlocked</p>
-        <ProgressBar fraction={snapshot.unlockedCount / total} />
+        <ProgressBar fraction={snapshot.unlockedCount / total} label="Achievements unlocked" />
         <div className="flex gap-2">
           {(['all', 'unlocked', 'locked'] as Filter[]).map(f => (
-            <button key={f} type="button" onClick={() => setFilter(f)}
-              className={cn('rounded-full border px-3 py-1 text-sm capitalize', filter === f ? 'border-accent text-accent' : 'border-border text-muted')}>{f}</button>
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}
+              className={cn('min-h-11 rounded-full border px-3 text-sm capitalize', filter === f ? 'border-accent font-semibold text-accent' : 'border-border text-muted')}>{f}</button>
           ))}
         </div>
       </Card>
@@ -68,7 +68,7 @@ export function AchievementsTab({ snapshot }: { snapshot: GameSnapshot }) {
         const isOpen = open === cat
         return (
           <Card key={cat} className="space-y-2">
-            <button type="button" className="flex w-full items-baseline justify-between" onClick={() => setOpen(isOpen ? null : cat)} aria-expanded={isOpen}>
+            <button type="button" className="flex min-h-11 w-full items-center justify-between" onClick={() => setOpen(isOpen ? null : cat)} aria-expanded={isOpen}>
               <h3 className="font-semibold text-text">{cat}</h3>
               <span className="text-sm text-muted">{got}/{all.length} {isOpen ? '▾' : '▸'}</span>
             </button>

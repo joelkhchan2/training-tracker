@@ -23,10 +23,10 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, onFight }: Arena
       <Card className="space-y-2">
         <div className="flex items-baseline justify-between">
           <h3 className="text-lg font-bold text-text">{zone.name} · Stage {a.stage}</h3>
-          <span className="text-xs text-muted">best {a.maxStage}</span>
+          <span className="text-xs text-muted">best stage {a.maxStage}</span>
         </div>
-        <p className="text-sm text-text">{m.boss ? 'Boss: ' : ''}<span className={m.boss ? 'font-semibold text-orange-500' : ''}>{m.name}</span> · HP {m.hp} · ATK {m.atk}</p>
-        <ProgressBar fraction={progress / need} />
+        <p className="text-sm text-text">{m.boss ? 'Boss: ' : ''}<span className={m.boss ? 'font-semibold text-[var(--rarity-legendary)]' : ''}>{m.name}</span> · HP {m.hp} · ATK {m.atk}</p>
+        <ProgressBar fraction={progress / need} label="Stage progress" />
         <p className="text-xs text-muted">{progress}/{need} wins to clear this stage{m.boss ? ' (boss)' : ''}.</p>
       </Card>
 
@@ -35,12 +35,12 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, onFight }: Arena
           <h3 className="font-semibold text-text">Energy</h3>
           <span className="text-sm text-text">{a.energy}/{a.energyCap}</span>
         </div>
-        <ProgressBar fraction={a.energy / a.energyCap} barClassName="bg-cyan-500" />
+        <ProgressBar fraction={a.energy / a.energyCap} barClassName="bg-[var(--game-enchant)]" label="Energy" />
         <Button fullWidth disabled={busy || a.energy < 1} onClick={onFight}>
-          {a.energy < 1 ? 'No energy: go train' : `Fight (${a.energy} energy)`}
+          {a.energy < 1 ? 'No energy: go train' : `Fight with ${a.energy} energy`}
         </Button>
         <p className="text-xs text-muted">
-          Energy comes only from training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}. Time alone never refills it.
+          Each fight costs 1 energy, and one tap fights until the energy runs out. Energy comes only from training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}. Time alone never refills it.
           The hero stops after {ARENA.retreatAfterLosses} losses in a row and keeps the rest of the energy for when you are stronger.
         </p>
       </Card>
@@ -55,7 +55,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, onFight }: Arena
         </div>
         <p className="text-xs text-muted">
           ATK from STR {snapshot.stats.str.score}, HP from CON {snapshot.stats.con.score}, crit and dodge from DEX {snapshot.stats.dex.score}, plus level {snapshot.level.level} and gear score {a.gearScore}.
-          Real strength, climbing and conditioning gains are the fastest way through the bosses.
+          Real gains in strength (STR), climbing (DEX) and conditioning (CON) raise your hero the most; levels and gear help less as they grow.
         </p>
       </Card>
 
@@ -63,7 +63,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, onFight }: Arena
         <Card className="space-y-1">
           <h3 className="font-semibold text-text">Last battle report</h3>
           <p className="text-sm text-text">{lastClaim.wins} won · {lastClaim.losses} lost · stage {lastClaim.stageBefore} to {lastClaim.stageAfter} · +{lastClaim.gp} GP</p>
-          {lastClaim.bosses.length > 0 ? <p className="text-sm text-orange-500">Bosses defeated: stage {lastClaim.bosses.join(', ')}. A boss chest is in your Bag.</p> : null}
+          {lastClaim.bosses.length > 0 ? <p className="text-sm text-[var(--rarity-legendary)]">Bosses defeated: stage {lastClaim.bosses.join(', ')}. A boss chest is in your Bag.</p> : null}
           <p className="text-xs text-muted">{formatDate(lastClaim.at)} · {a.fights} fights in total · {a.bossesCleared.length} boss{a.bossesCleared.length === 1 ? "" : "es"} defeated</p>
         </Card>
       ) : null}

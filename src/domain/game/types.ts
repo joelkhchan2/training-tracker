@@ -32,6 +32,9 @@ export interface GearItem {
   enchant?: Affix
   enchantCount: number
   reforgeCount?: number
+  /** Earlier bonus versions (before an enchant or reforge), each valid until `until`. Bonuses are
+   *  replayed per version, so changing an item never rewrites XP earned in the past. */
+  versions?: { until: string; affixes: Affix[]; enchant?: Affix }[]
   /** Where it came from: a chest key or a shop slot key. */
   source: string
   acquiredAt: string
@@ -62,10 +65,12 @@ export interface QuestTarget { sets: number; reps: number }
 
 /** Quest targets take effect from a local date onward, so changing them never rewrites the
  *  auto-detection of earlier days. */
+/** One dated goal change. Each field is optional: a field applies from `from` until a later entry
+ *  sets that same field (fields resolve independently). */
 export interface QuestTargetEntry {
   from: string
-  pushups: QuestTarget
-  pullups: QuestTarget
+  pushups?: QuestTarget
+  pullups?: QuestTarget
   /** Self-set weekly session goal (defaults to the ruleset's). */
   weeklySessions?: number
   /** Self-set daily step goal (defaults to the ruleset's). */
@@ -73,7 +78,7 @@ export interface QuestTargetEntry {
 }
 
 /** GP staked on hitting a week's session goal; paid out (x multiplier) when the goal is hit. */
-export interface Wager { week: string; stake: number; at: string }
+export interface Wager { week: string; stake: number; at: string; /** Local date placed. */ date: string }
 
 export interface ArenaClaim {
   at: string
@@ -110,7 +115,9 @@ export interface GameState {
   wagers: Wager[]
 }
 
-export const DEFAULT_QUEST_TARGETS: Omit<QuestTargetEntry, 'from'> = {
+export interface ResolvedTargets { pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number }
+
+export const DEFAULT_QUEST_TARGETS: ResolvedTargets = {
   pushups: { sets: 3, reps: 15 },
   pullups: { sets: 3, reps: 5 },
 }
@@ -120,10 +127,16 @@ export function emptyGameState(): GameState {
 }
 
 /** Targets in force on a local date: the latest entry with from <= date, else the defaults. */
-export function questTargetsFor(log: QuestTargetEntry[], date: string): Omit<QuestTargetEntry, 'from'> {
-  let best: QuestTargetEntry | null = null
-  for (const e of log) if (e.from <= date && (!best || e.from >= best.from)) best = e
-  return best ? { pushups: best.pushups, pullups: best.pullups, weeklySessions: best.weeklySessions, steps: best.steps } : DEFAULT_QUEST_TARGETS
+export function questTargetsFor(log: QuestTargetEntry[], date: string): ResolvedTargets {
+  const sorted = log.filter(e => e.from <= date).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+  const out: ResolvedTargets = { ...DEFAULT_QUEST_TARGETS }
+  for (const e of sorted) {
+    if (e.pushups) out.pushups = e.pushups
+    if (e.pullups) out.pullups = e.pullups
+    if (e.weeklySessions != null) out.weeklySessions = e.weeklySessions
+    if (e.steps != null) out.steps = e.steps
+  }
+  return out
 }
 
 // ---- Engine input (normalized by the data layer from Supabase rows) ----

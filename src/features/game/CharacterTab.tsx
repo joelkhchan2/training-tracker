@@ -11,9 +11,9 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
       <Card className="space-y-2">
         <div className="flex items-baseline justify-between">
           <h2 className="text-2xl font-bold text-text">Level {level.level}</h2>
-          <span className="text-sm font-medium text-accent">{stats.className}{level.paragon ? ' · Paragon' : ''}</span>
+          <span className="text-sm font-medium text-accent">{stats.className}{level.paragon ? ' · Paragon (every level now costs the same)' : ''}</span>
         </div>
-        <ProgressBar fraction={level.fraction} />
+        <ProgressBar fraction={level.fraction} label={`Level ${level.level} progress`} />
         <p className="text-xs text-muted">
           {level.intoLevel.toLocaleString()} / {level.needed.toLocaleString()} XP to level {level.level + 1} · {snapshot.totalXp.toLocaleString()} XP total
         </p>
@@ -55,9 +55,9 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
       <Card className="space-y-2">
         <h3 className="font-semibold text-text">Purse</h3>
         <div className="grid grid-cols-4 gap-2">
-          <Stat label="GP" value={snapshot.gp.toLocaleString()} />
-          <Stat label="Rerolls" value={snapshot.rerollTokens} />
-          <Stat label="Scrolls" value={snapshot.enchantScrolls} />
+          <Stat label="Gold (GP)" value={snapshot.gp.toLocaleString()} />
+          <Stat label="Rerolls" value={Math.max(0, snapshot.rerollTokens)} />
+          <Stat label="Scrolls" value={Math.max(0, snapshot.enchantScrolls)} />
           <Stat label="Freezes" value={snapshot.streakFreezes} />
         </div>
       </Card>
@@ -65,7 +65,7 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
       <Card className="space-y-2">
         <div className="flex items-baseline justify-between">
           <h3 className="font-semibold text-text">Equipment</h3>
-          <button type="button" className="text-sm text-accent underline" onClick={onGoToBag}>Manage</button>
+          <button type="button" className="min-h-11 text-sm text-accent underline" onClick={onGoToBag}>Manage gear</button>
         </div>
         <ul className="space-y-1">
           {EQUIP_SLOTS.map(slot => {
@@ -83,14 +83,14 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
         ) : <p className="text-xs text-muted">No gear bonuses yet. Open chests in the Bag.</p>}
       </Card>
 
-      <Card className="space-y-2">
+      {snapshot.totalXp > 0 ? <Card className="space-y-2">
         <h3 className="font-semibold text-text">XP by source</h3>
         <ul className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm">
           {(Object.entries(snapshot.xpByCategory) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => (
             <li key={k} className="flex justify-between"><span className="capitalize text-muted">{k}</span><span className="text-text">{v.toLocaleString()}</span></li>
           ))}
         </ul>
-      </Card>
+      </Card> : null}
 
       <Card className="space-y-2">
         <h3 className="font-semibold text-text">Recent rewards</h3>

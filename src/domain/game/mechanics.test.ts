@@ -119,7 +119,7 @@ describe('wager', () => {
   })
   it('a wager stored after the goal was already hit is void and refunded', () => {
     const met = input([...many, '2026-11-09', '2026-11-10', '2026-11-11'], '2026-11-12')
-    const bad: GameState = { ...met.state, wagers: [{ week: '2026-11-09', stake: 50, at: '2026-11-12T00:00:00.000Z' }] }
+    const bad: GameState = { ...met.state, wagers: [{ week: '2026-11-09', stake: 50, at: '2026-11-12T00:00:00.000Z', date: '2026-11-12' }] }
     expect(computeGame({ ...met, state: bad }).gp).toBe(computeGame(met).gp)
   })
 })

@@ -58,14 +58,17 @@ describe('HeroPage', () => {
   it('places a weekly wager and saves self-set goals from the quests tab', () => {
     setup()
     render(<MemoryRouter initialEntries={['/hero?tab=quests']}><HeroPage /></MemoryRouter>)
-    const stakeBtn = screen.queryByRole('button', { name: /^Stake 25 GP/ })
+    const stakeBtn = screen.queryByRole('button', { name: /^Stake 25 GP to get 50 GP back/ })
     if (stakeBtn) {
       fireEvent.click(stakeBtn)
       expect(mutate).toHaveBeenCalledWith({ type: 'placeWager', stake: 25 }, expect.anything())
     }
     fireEvent.click(screen.getByRole('button', { name: 'Edit your goals' }))
-    fireEvent.change(screen.getByLabelText('weekly session goal'), { target: { value: '4' } })
-    fireEvent.change(screen.getByLabelText('daily step goal'), { target: { value: '8000' } })
+    fireEvent.change(screen.getByLabelText('Weekly sessions'), { target: { value: '' } })
+    expect(screen.getByRole('button', { name: 'Save targets' })).toBeDisabled()
+    expect(screen.getByText('Required')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Weekly sessions'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Daily steps'), { target: { value: '8000' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save targets' }))
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ type: 'setQuestTargets', weeklySessions: 4, steps: 8000 }), expect.anything())
   })
@@ -88,7 +91,7 @@ describe('HeroPage', () => {
   it('fights in the arena with banked energy', () => {
     const snap = setup()
     render(<MemoryRouter initialEntries={['/hero?tab=arena']}><HeroPage /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: `Fight (${snap.arena.energy} energy)` }))
+    fireEvent.click(screen.getByRole('button', { name: `Fight with ${snap.arena.energy} energy` }))
     expect(mutate).toHaveBeenCalledWith({ type: 'arenaFight' }, expect.anything())
   })
 
@@ -113,6 +116,6 @@ describe('HeroHomeCard', () => {
     render(<MemoryRouter><HeroHomeCard /></MemoryRouter>)
     expect(screen.getByText(new RegExp(`Level ${snap.level.level}`))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /10,000 steps/ }))
-    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true })
+    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true }, expect.anything())
   })
 })

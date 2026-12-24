@@ -30,7 +30,7 @@ export function itemAffixes(item: GearItem): Affix[] {
 export function sumBonuses(items: GearItem[]): Bonuses {
   const b = zeroBonuses()
   for (const it of items) for (const a of itemAffixes(it)) b[a.stat] += a.value
-  for (const k of Object.keys(b) as Stat[]) b[k] = Math.min(BONUS_CAPS[k], b[k])
+  for (const k of Object.keys(b) as Stat[]) b[k] = Math.max(0, Math.min(BONUS_CAPS[k], b[k]))
   return b
 }
 
@@ -46,17 +46,39 @@ export function equippedAt(log: EquipEvent[], at: string): Partial<Record<EquipS
   return out
 }
 
-/** Bonus lookup that replays the equip log once and answers "bonuses at time t" cheaply. */
+/** The item as it was at time t: its bonus version then, or null if not yet acquired or already
+ *  sold. Bonuses are therefore never rewritten by a later enchant, reforge or sale. */
+export function itemAt(item: GearItem, at: string): GearItem | null {
+  if (at < item.acquiredAt || (item.soldAt && at >= item.soldAt)) return null
+  const v = (item.versions ?? []).find(x => at < x.until)
+  return v ? { ...item, affixes: v.affixes, enchant: v.enchant } : item
+}
+
+/** Bonus lookup that replays the equip log once and answers "bonuses at time t" cheaply. Change
+ *  points are equip events plus every item version boundary and sale. An item counts once even
+ *  if two devices equipped it in both trinket slots. */
 export function makeBonusTimeline(log: EquipEvent[], items: GearItem[]): (at: string) => Bonuses {
   const byId = new Map(items.map(i => [i.id, i]))
   const sorted = [...log].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+  const changeTimes = new Set<string>(sorted.map(e => e.at))
+  for (const it of items) {
+    changeTimes.add(it.acquiredAt)
+    if (it.soldAt) changeTimes.add(it.soldAt)
+    for (const v of it.versions ?? []) changeTimes.add(v.until)
+  }
+  const times = [...changeTimes].sort()
   const points: { at: string; bonuses: Bonuses }[] = []
   const cur: Partial<Record<EquipSlot, string>> = {}
-  for (const e of sorted) {
-    if (e.itemId) cur[e.slot] = e.itemId
-    else delete cur[e.slot]
-    const eq = Object.values(cur).map(id => byId.get(id as string)).filter((x): x is GearItem => !!x)
-    points.push({ at: e.at, bonuses: sumBonuses(eq) })
+  let ei = 0
+  for (const t of times) {
+    while (ei < sorted.length && sorted[ei].at <= t) {
+      const e = sorted[ei++]
+      if (e.itemId) cur[e.slot] = e.itemId
+      else delete cur[e.slot]
+    }
+    const ids = [...new Set(Object.values(cur))]
+    const eq = ids.map(id => byId.get(id as string)).map(it => (it ? itemAt(it, t) : null)).filter((x): x is GearItem => !!x)
+    points.push({ at: t, bonuses: sumBonuses(eq) })
   }
   return (at: string) => {
     let lo = 0, hi = points.length - 1, found = -1
@@ -217,7 +239,7 @@ export function openChest(opts: {
   const item = generateItem({ id: itemId, rng, rarity, ilvl, source: chestKey, at: now, slot: slotFromBag(userId, priorRarities.length), ownedUniques: opts.ownedUniques })
   const [gmin, gmax] = CHEST_GP[rarity]
   const gp = randInt(rng, gmin, gmax)
-  const rerollTokens = rng() < 0.25 ? 1 : 0
+  const rerollTokens = rng() < 0.1 ? 1 : 0
   const enchantScrolls = rng() < 0.12 ? 1 : 0
   return {
     opened: { openedAt: now, natural, confirm, modified, rarity, itemId, gp, rerollTokens, enchantScrolls, pity },
@@ -234,7 +256,7 @@ function countSince(list: Rarity[], hit: (r: Rarity) => boolean): number {
 // ---------------------------------------------------------------- economy constants
 
 export const SELL_VALUE: Record<Rarity, number> = { common: 10, uncommon: 20, rare: 45, epic: 110, legendary: 275 }
-export function sellValue(item: GearItem): number { return SELL_VALUE[item.rarity] + Math.floor(item.ilvl / 2) }
+export function sellValue(item: GearItem): number { return SELL_VALUE[item.rarity] + Math.floor(item.ilvl / 10) }
 
 export const BUY_PRICE: Record<Rarity, number> = { common: 40, uncommon: 90, rare: 190, epic: 475, legendary: 1250 }
 
@@ -249,7 +271,12 @@ export function currentEquipped(log: EquipEvent[], items: GearItem[], at: string
   const ids = equippedAt(log, at)
   const byId = new Map(items.map(i => [i.id, i]))
   const out: Partial<Record<EquipSlot, GearItem>> = {}
-  for (const s of EQUIP_SLOTS) { const id = ids[s]; const it = id ? byId.get(id) : undefined; if (it && !it.soldAt) out[s] = it }
+  const used = new Set<string>()
+  for (const s of EQUIP_SLOTS) {
+    const id = ids[s]
+    const it = id ? byId.get(id) : undefined
+    if (it && !it.soldAt && !used.has(it.id)) { out[s] = it; used.add(it.id) }
+  }
   return out
 }
 

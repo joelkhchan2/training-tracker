@@ -16,8 +16,12 @@ export interface WeekContext {
   sessionGoal: number
   /** Sessions in each of the 4 weeks before this one (oldest first). */
   previousSessions: number[]
-  /** Disciplines trained in the 8 weeks before this one. */
+  /** Disciplines with 2+ sessions in the 8 weeks before this one. */
   recentDisciplines: Set<string>
+  /** Daily quests completed / step-goal days in the 4 weeks before this one (quests that depend
+   *  on daily quests are only drawn for someone who actually does them). */
+  previousDailyQuests?: number
+  previousStepDays?: number
 }
 
 export interface AssignedQuest { key: WeeklyQuestKey; counter: WeekCounter; target: number; label: string }
@@ -36,11 +40,12 @@ const FIXED: Def = { key: 'w_sessions', counter: 'sessions', target: c => c.sess
 
 /** Rotating pool. Order matters only as the input to the seeded shuffle; append new entries at the end. */
 const POOL: readonly Def[] = [
-  { key: 'w_daily', counter: 'dailyQuests', target: c => c.rules.weekly.dailyQuestGoal, label: t => `Complete ${t} daily quests` },
+  { key: 'w_daily', counter: 'dailyQuests', target: c => c.rules.weekly.dailyQuestGoal, label: t => `Complete ${t} daily quests`, eligible: c => (c.previousDailyQuests ?? 0) >= 7 },
   { key: 'w_variety', counter: 'disciplines', target: c => c.rules.weekly.varietyGoal, label: t => `Train ${t} different disciplines`, eligible: c => c.recentDisciplines.size >= 2 },
-  { key: 'w_rest', counter: 'restDays', target: c => c.rules.weekly.restDayGoal, label: t => `Take ${t} full rest days`, eligible: c => c.sessionGoal >= 3 },
-  { key: 'w_clears', counter: 'clears', target: c => c.rules.weekly.clearsGoal, label: t => `Clear all daily quests on ${t} days` },
-  { key: 'w_steps', counter: 'stepDays', target: c => c.rules.weekly.stepDaysGoal, label: t => `Hit your step goal on ${t} days` },
+  // Rest days count only after a session in that week, and only for people training regularly.
+  { key: 'w_rest', counter: 'restDays', target: c => c.rules.weekly.restDayGoal, label: t => `Train, and take ${t} full rest days`, eligible: c => c.sessionGoal >= 3 && c.previousSessions.reduce((a, b) => a + b, 0) >= 8 },
+  { key: 'w_clears', counter: 'clears', target: c => c.rules.weekly.clearsGoal, label: t => `Clear all daily quests on ${t} days`, eligible: c => (c.previousDailyQuests ?? 0) >= 7 },
+  { key: 'w_steps', counter: 'stepDays', target: c => c.rules.weekly.stepDaysGoal, label: t => `Hit your step goal on ${t} days`, eligible: c => (c.previousStepDays ?? 0) >= 3 },
   { key: 'w_pr', counter: 'prs', target: () => 1, label: () => 'Set a personal record', eligible: c => c.recentDisciplines.has('strength') },
   { key: 'w_cardio', counter: 'cardioMinutes', target: c => c.rules.weekly.cardioMinutesGoal, label: t => `Log ${t} minutes of cardio`, eligible: c => c.recentDisciplines.has('cardio') },
   { key: 'w_climb', counter: 'hardClimbAttempts', target: c => c.rules.weekly.hardClimbAttemptsGoal, label: t => `${t} attempts at or near your max grade`, eligible: c => c.recentDisciplines.has('climbing') },

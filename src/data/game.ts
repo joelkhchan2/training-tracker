@@ -30,10 +30,14 @@ export function todayLocal(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** Event time for a session: its start time when that falls on the logged date, else noon of
+/** Event time for a session: its real start time when that is plausibly the logged local date in
+ *  some time zone (within 36 h of that date's UTC midnight: covers UTC-12 to UTC+14), else noon of
  *  the logged date (imported rows carry the import time, which would scramble the order). */
 export function sessionEventTime(date: string, startTime: string | null): string {
-  return startTime && startTime.slice(0, 10) === date ? startTime : `${date}T12:00:00.000Z`
+  if (!startTime) return `${date}T12:00:00.000Z`
+  const t = Date.parse(startTime)
+  const mid = Date.parse(`${date}T00:00:00.000Z`)
+  return Number.isFinite(t) && t >= mid - 14 * 3_600_000 && t <= mid + 36 * 3_600_000 ? new Date(t).toISOString() : `${date}T12:00:00.000Z`
 }
 
 const exact = { count: 'exact' as const }
@@ -132,9 +136,11 @@ export function useGameAction(userId: string | undefined) {
       const cached = queryClient.getQueryData<GameData>(['game', userId]) ?? await fetchGameData(userId)
       if (cached.gameTablesMissing) throw new Error(NOT_SET_UP)
       const sb = getSupabase()
-      // Only rows written since our last read (by another device), not the whole log. Ids are
-      // unique, so merging is a set union.
-      const newer = await fetchEvents(userId, cached.eventsCursor)
+      // Only rows written since our last read (by another device), not the whole log. The cursor
+      // is backed off 5 minutes so a row that committed late with an earlier created_at is still
+      // seen; ids are unique, so merging is a set union.
+      const since = cached.eventsCursor ? new Date(Date.parse(cached.eventsCursor) - 5 * 60_000).toISOString() : null
+      const newer = await fetchEvents(userId, since)
       const known = new Set(cached.events.map(e => e.id))
       const latest = [...cached.events, ...newer.filter(r => !known.has(r.id)).map(r => ({ id: r.id, at: r.at, delta: r.delta }))]
       const fresh: GameData = { ...cached, events: latest, eventsCursor: maxCreated(newer, cached.eventsCursor), state: foldEvents(latest) }

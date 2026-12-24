@@ -31,7 +31,9 @@ export interface Ruleset {
     /** Minutes assumed per km when a cardio row has distance but no duration. */
     minutesPerKmFallback: number
     pr: number
-    prCapPerSession: number
+    /** PR XP is paid for at most this many PRs per calendar day (not per session), so splitting
+     *  a workout into many tiny sessions cannot farm PRs. */
+    prCapPerDay: number
     quest: number
     dailyClear: number
     critDay: number
@@ -44,7 +46,7 @@ export interface Ruleset {
     freshStart: number
     /** Session XP multiplier for the 1st, 2nd, 3rd+ session of the SAME discipline on one day,
      *  so splitting one workout into many sessions is not rewarded. */
-    sameDaySessionFactors: [number, number, number]
+    sameDaySessionFactors: number[]
   }
   gp: { session: number; pr: number; quest: number; dailyClear: number; weeklyQuest: number; levelUpBase: number; levelUpPerLevel: number }
   levelUp: { rerollEvery: number; freezeEvery: number; rareChestEvery: number }
@@ -67,6 +69,11 @@ export interface Ruleset {
   wager: { maxStake: number; payoutMultiplier: number }
   /** Default daily step goal; the user can set their own (dated). */
   stepGoal: number
+  /** Most streak freezes you can hold (extra ones earned are not banked), so a pile of freezes
+   *  cannot make the streak meaningless. */
+  freezeCap: number
+  /** Minimum plausible values; anything outside is ignored by the game (typos never pay). */
+  plausible: { maxWeight: number; maxReps: number; maxHoldSeconds: number; minBodyWeight: number; maxBodyWeight: number; maxGrade: number; maxKm: number; maxMinutes: number }
   energy: { perSession: number; perQuest: number; cap: number }
 }
 
@@ -74,15 +81,15 @@ export const RULESET_V1: Ruleset = {
   id: 'v1',
   effectiveFrom: '0000-01-01',
   xp: {
-    strengthPerSet: 10, strengthSetCap: 30, homeSetCap: 10, sessionBonus: 25,
+    strengthPerSet: 10, strengthSetCap: 30, homeSetCap: 20, sessionBonus: 25,
     climbingCap: 300, climbAttempt: 3, climbSend: 5, repeatFactor: 0.3, gradeFactors: [3, 2, 1, 0.5],
     cardioPerMinute: 2, cardioMinuteCap: 120, minutesPerKmFallback: 6,
-    pr: 20, prCapPerSession: 3,
+    pr: 20, prCapPerDay: 3,
     quest: 10, dailyClear: 10, critDay: 30, weeklyQuest: 50,
-    comeback: 50, comebackGapDays: 7, freshStart: 15, sameDaySessionFactors: [1, 0.5, 0.25],
+    comeback: 50, comebackGapDays: 7, freshStart: 15, sameDaySessionFactors: [1, 0.5, 0.25, 0],
   },
   gp: { session: 10, pr: 5, quest: 3, dailyClear: 5, weeklyQuest: 15, levelUpBase: 20, levelUpPerLevel: 1 },
-  levelUp: { rerollEvery: 2, freezeEvery: 5, rareChestEvery: 10 },
+  levelUp: { rerollEvery: 5, freezeEvery: 5, rareChestEvery: 10 },
   achievement: {
     common: { xp: 5, gp: 2, reroll: 0, scroll: 0, freeze: 0, chestFloor: null },
     uncommon: { xp: 10, gp: 5, reroll: 0, scroll: 0, freeze: 0, chestFloor: null },
@@ -97,6 +104,8 @@ export const RULESET_V1: Ruleset = {
   monthly: { weeksPerMonth: 4, xp: 100, gp: 30, chestFloor: 'rare' },
   wager: { maxStake: 200, payoutMultiplier: 2 },
   stepGoal: 10_000,
+  freezeCap: 3,
+  plausible: { maxWeight: 1500, maxReps: 1000, maxHoldSeconds: 4 * 3600, minBodyWeight: 60, maxBodyWeight: 700, maxGrade: 17, maxKm: 1000, maxMinutes: 24 * 60 },
   energy: { perSession: 10, perQuest: 2, cap: 50 },
 }
 

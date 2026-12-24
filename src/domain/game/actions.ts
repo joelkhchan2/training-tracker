@@ -1,17 +1,19 @@
 import { applyArenaRun, runArena } from './arena'
-import { weekStart } from './dates'
+import { addDays, weekStart } from './dates'
 import { rulesFor } from './rules'
 import { enchantItem, openChest, rollAffix, sellValue, slotsForItem } from './loot'
 import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
 import type { GameSnapshot } from './engine'
 import { UNIQUES } from './loot'
-import { rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type Rarity } from './types'
+import { questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity } from './types'
 
 export class GameActionError extends Error {}
 
 export type GameAction =
   | { type: 'openChest'; chestKey: string }
+  /** Open up to `max` waiting chests in order (no animation), for big backlogs. */
+  | { type: 'openMany'; max: number }
   | { type: 'equip'; itemId: string; slot?: EquipSlot }
   | { type: 'unequip'; slot: EquipSlot }
   | { type: 'sell'; itemId: string }
@@ -22,7 +24,7 @@ export type GameAction =
   | { type: 'rerollShop'; payWith: 'token' | 'gp' }
   | { type: 'enchant'; itemId: string }
   | { type: 'reforge'; itemId: string }
-  | { type: 'setQuestTargets'; pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number }
+  | { type: 'setQuestTargets'; pushups?: QuestTarget; pullups?: QuestTarget; weeklySessions?: number; steps?: number }
   /** Stake GP on hitting this week's session goal (before it is hit). */
   | { type: 'placeWager'; stake: number }
   | { type: 'arenaFight' }
@@ -49,10 +51,12 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     case 'openChest': {
       const chest = snapshot.unopenedChests.find(c => c.key === action.chestKey)
       if (!chest) throw new GameActionError('That chest is not available.')
-      const prior = Object.values(state.opened).sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1)).map(o => o.rarity as Rarity)
-      const ownedUniques = new Set(state.items.flatMap(i => (i.unique ? [i.unique.key] : [])))
-      const { opened, item } = openChest({ userId, chestKey: chest.key, floor: chest.floor, luck: snapshot.bonuses.luck, ilvl: chest.ilvl, now, priorRarities: prior, ownedUniques })
-      return { ...state, opened: { ...state.opened, [chest.key]: opened }, items: [...state.items, item] }
+      return openOne(state, chest, ctx)
+    }
+    case 'openMany': {
+      const chests = snapshot.unopenedChests.slice(0, clamp(Math.floor(action.max), 1, 100))
+      if (chests.length === 0) throw new GameActionError('No chests to open.')
+      return chests.reduce((s, c) => openOne(s, c, ctx), state)
     }
     case 'equip': {
       const item = findItem(action.itemId)
@@ -73,11 +77,9 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'sell': {
       const item = findItem(action.itemId)
-      const slot = equippedSlotOf(item.id)
-      const log = slot ? [...state.equipLog, { slot, itemId: null, at: now }] : state.equipLog
+      if (equippedSlotOf(item.id)) throw new GameActionError('Unequip it before selling.')
       return {
         ...state,
-        equipLog: log,
         items: state.items.map(i => (i.id === item.id ? { ...i, soldAt: now } : i)),
         sales: [...state.sales, { at: now, itemId: item.id, gp: sellValue(item) }],
       }
@@ -107,11 +109,13 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       }
     }
     case 'buyConsumable': {
-      const offer = consumableOffers(snapshot.bonuses.shop_discount).find(o => o.kind === action.kind)
+      const r = rulesFor(today)
+      const offer = consumableOffers(snapshot.bonuses.shop_discount, snapshot.level.level).find(o => o.kind === action.kind)
       if (!offer) throw new GameActionError('Unknown item.')
       if (snapshot.gp < offer.price) throw new GameActionError('Not enough GP.')
-      // Count-based key: unique even for two purchases in the same millisecond.
-      const ref = action.kind === 'chest' ? `shop:chest:${state.purchases.filter(p => p.kind === 'chest').length}` : undefined
+      if (action.kind === 'streak_freeze' && snapshot.streakFreezes >= r.freezeCap) throw new GameActionError(`You can hold at most ${r.freezeCap} streak freezes.`)
+      // Time + count: unique per device and per purchase, even within one millisecond.
+      const ref = action.kind === 'chest' ? `shop:chest:${now}:${state.purchases.filter(p => p.kind === 'chest').length}` : undefined
       return { ...state, purchases: [...state.purchases, { at: now, kind: action.kind, cost: offer.price, ref }] }
     }
     case 'rerollShop': {
@@ -128,32 +132,50 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     case 'enchant': {
       const item = findItem(action.itemId)
       if (snapshot.enchantScrolls < 1) throw new GameActionError('No enchant scrolls.')
-      const enchanted = enchantItem(userId, item)
+      const enchanted = withVersion(enchantItem(userId, item), item, now)
       return {
         ...state,
         items: state.items.map(i => (i.id === item.id ? enchanted : i)),
-        tokenUses: [...state.tokenUses, { at: now, kind: 'enchant', ref: item.id }],
+        // ref includes the item's enchant count, so two devices enchanting the same version
+        // collide (deduplicated in the fold) instead of charging two scrolls.
+        tokenUses: [...state.tokenUses, { at: now, kind: 'enchant', ref: `${item.id}:${item.enchantCount}` }],
       }
     }
     case 'reforge': {
       const item = findItem(action.itemId)
       if (snapshot.rerollTokens < 1) throw new GameActionError('No reroll tokens.')
-      const reforged = reforgeItem(userId, item)
+      const reforged = withVersion(reforgeItem(userId, item), item, now)
       return {
         ...state,
         items: state.items.map(i => (i.id === item.id ? reforged : i)),
-        tokenUses: [...state.tokenUses, { at: now, kind: 'reroll', ref: `reforge:${item.id}` }],
+        tokenUses: [...state.tokenUses, { at: now, kind: 'reroll', ref: `reforge:${item.id}:${item.reforgeCount ?? 0}` }],
       }
     }
     case 'setQuestTargets': {
-      const clean = (t: QuestTarget): QuestTarget => ({ sets: clamp(Math.round(t.sets), 1, 20), reps: clamp(Math.round(t.reps), 1, 500) })
-      // Targets apply from today onward; earlier days keep the targets they were judged by.
-      const entry = {
-        from: today, pushups: clean(action.pushups), pullups: clean(action.pullups),
-        ...(action.weeklySessions != null ? { weeklySessions: clamp(Math.round(action.weeklySessions), 1, 7) } : {}),
-        ...(action.steps != null ? { steps: clamp(Math.round(action.steps / 500) * 500, 1000, 50_000) } : {}),
+      const valid = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi
+      const okTarget = (t?: QuestTarget) => !t || (valid(t.sets, 1, 20) && valid(t.reps, 1, 500))
+      if (!okTarget(action.pushups) || !okTarget(action.pullups)) throw new GameActionError('Sets must be 1-20 and reps 1-500.')
+      if (action.weeklySessions != null && !valid(action.weeklySessions, 1, 7)) throw new GameActionError('Weekly goal must be 1-7 sessions.')
+      if (action.steps != null && !valid(action.steps, 1000, 50_000)) throw new GameActionError('Step goal must be 1,000-50,000.')
+      // Changes never re-judge a day already under way: daily targets start tomorrow, the weekly
+      // goal starts next Monday (so it cannot be lowered after a wager or raised to revoke a week).
+      const tomorrow = addDays(today, 1)
+      const nextMonday = addDays(weekStart(today), 7)
+      const current = questTargetsFor(state.questTargetLog, tomorrow)
+      const daily: QuestTargetEntry = { from: tomorrow }
+      if (action.pushups && JSON.stringify(action.pushups) !== JSON.stringify(current.pushups)) daily.pushups = action.pushups
+      if (action.pullups && JSON.stringify(action.pullups) !== JSON.stringify(current.pullups)) daily.pullups = action.pullups
+      if (action.steps != null && action.steps !== current.steps) daily.steps = action.steps
+      const entries: QuestTargetEntry[] = []
+      if (Object.keys(daily).length > 1) entries.push(daily)
+      if (action.weeklySessions != null && action.weeklySessions !== questTargetsFor(state.questTargetLog, nextMonday).weeklySessions) entries.push({ from: nextMonday, weeklySessions: action.weeklySessions })
+      if (entries.length === 0) return state
+      let log = state.questTargetLog
+      for (const e of entries) {
+        const prev = log.find(x => x.from === e.from)
+        log = [...log.filter(x => x.from !== e.from), { ...prev, ...e }]
       }
-      return { ...state, questTargetLog: [...state.questTargetLog.filter(e => e.from !== today), entry] }
+      return { ...state, questTargetLog: log }
     }
     case 'placeWager': {
       const week = weekStart(today)
@@ -163,7 +185,7 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       if (snapshot.weeklyStreak.thisWeekSessions >= snapshot.weeklyStreak.goal) throw new GameActionError("This week's goal is already met. Wager next week.")
       if (!(stake >= 1 && stake <= max)) throw new GameActionError(`Stake between 1 and ${max} GP.`)
       if (snapshot.gp < stake) throw new GameActionError('Not enough GP.')
-      return { ...state, wagers: [...state.wagers, { week, stake, at: now }] }
+      return { ...state, wagers: [...state.wagers, { week, stake, at: now, date: today }] }
     }
     case 'arenaFight': {
       if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')
@@ -171,6 +193,20 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       return { ...state, arena: applyArenaRun(state.arena, run) }
     }
   }
+}
+
+function openOne(state: GameState, chest: GameSnapshot['unopenedChests'][number], ctx: ActionContext): GameState {
+  if (chest.key in state.opened) return state
+  const prior = Object.values(state.opened).sort((a, b) => (a.openedAt < b.openedAt ? -1 : 1)).map(o => o.rarity as Rarity)
+  const ownedUniques = new Set(state.items.flatMap(i => (i.unique ? [i.unique.key] : [])))
+  const { opened, item } = openChest({ userId: ctx.userId, chestKey: chest.key, floor: chest.floor, luck: ctx.snapshot.bonuses.luck, ilvl: chest.ilvl, now: ctx.now, priorRarities: prior, ownedUniques })
+  return { ...state, opened: { ...state.opened, [chest.key]: opened }, items: [...state.items, item] }
+}
+
+/** Keeps the item's previous bonuses as a version valid until now, so gear bonuses on rewards
+ *  earned before the change are replayed with the bonuses the item had then. */
+function withVersion(next: GearItem, prev: GearItem, now: string): GearItem {
+  return { ...next, versions: [...(prev.versions ?? []), { until: now, affixes: prev.affixes, enchant: prev.enchant }] }
 }
 
 /** Rerolls an item's random bonuses, keeping slot and rarity. A legendary keeps its fixed unique

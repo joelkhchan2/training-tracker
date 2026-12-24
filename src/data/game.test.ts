@@ -4,6 +4,10 @@ import { isMissingTable, sessionEventTime, todayLocal } from './game'
 describe('game data helpers', () => {
   it('uses the start time only when it falls on the logged date', () => {
     expect(sessionEventTime('2026-12-21', '2026-12-21T12:27:10.530Z')).toBe('2026-12-21T12:27:10.530Z')
+    // An evening session in UTC-10 starts the next UTC day: still its own real time.
+    expect(sessionEventTime('2026-11-04', '2026-11-05T05:00:00.000Z')).toBe('2026-11-05T05:00:00.000Z')
+    // A morning session in UTC+12 starts the previous UTC day.
+    expect(sessionEventTime('2026-11-04', '2026-11-03T20:00:00.000Z')).toBe('2026-11-03T20:00:00.000Z')
     expect(sessionEventTime('2026-05-04', '2026-07-17T13:46:50.892Z')).toBe('2026-05-04T12:00:00.000Z')
     expect(sessionEventTime('2026-05-04', null)).toBe('2026-05-04T12:00:00.000Z')
   })

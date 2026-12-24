@@ -19,8 +19,13 @@ export function discounted(price: number, discountPct: number): number {
   return Math.max(1, Math.round(price * (1 - Math.min(30, discountPct) / 100)))
 }
 
-export function consumableOffers(discountPct: number): ConsumableOffer[] {
-  return (Object.keys(CONSUMABLE_BASE) as ConsumableOffer['kind'][]).map(kind => ({ kind, ...CONSUMABLE_BASE[kind], price: discounted(CONSUMABLE_BASE[kind].price, discountPct) }))
+/** Supplies. The mystery chest's price grows with level because its item (and sell value) does,
+ *  so buy-open-sell can never be a GP pump. */
+export function consumableOffers(discountPct: number, level = 1): ConsumableOffer[] {
+  return (Object.keys(CONSUMABLE_BASE) as ConsumableOffer['kind'][]).map(kind => {
+    const base = CONSUMABLE_BASE[kind].price + (kind === 'chest' ? 2 * level : 0)
+    return { kind, ...CONSUMABLE_BASE[kind], price: discounted(base, discountPct) }
+  })
 }
 
 function shopRarity(roll: number): Rarity {

@@ -53,7 +53,7 @@ const fmt = (n: number) => n >= 1_000_000 ? `${n / 1_000_000}M` : n >= 10_000 ? 
 family('Consistency', 'sessions.total', [[1, 'common', 'First Steps'], [10, 'common'], [25, 'uncommon'], [50, 'uncommon'], [100, 'rare', 'Centurion'], [250, 'epic'], [500, 'epic'], [1000, 'legendary', 'Thousand Sessions']],
   ({ i }) => `Dedicated ${roman(i)}`, t => `Log ${fmt(t)} session${t === 1 ? '' : 's'} of any kind.`)
 family('Consistency', 'weekly.streak', [[2, 'common'], [4, 'uncommon', 'Month of Iron'], [8, 'rare'], [12, 'rare', 'Quarter Strong'], [26, 'epic', 'Half-Year Hero'], [52, 'legendary', 'Year of Discipline']],
-  ({ t }) => `${t}-Week Streak`, t => `Hit the weekly goal (3 sessions) ${t} weeks in a row.`)
+  ({ t }) => `${t}-Week Streak`, t => `Hit your weekly session goal ${t} weeks in a row.`)
 family('Consistency', 'sessions.strength', [[10, 'common'], [50, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `Iron Regular ${roman(i)}`, t => `Log ${t} strength sessions.`)
 family('Consistency', 'sessions.climbing', [[10, 'common'], [50, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `Gym Rat of the Wall ${roman(i)}`, t => `Log ${t} climbing sessions.`)
 family('Consistency', 'sessions.cardio', [[1, 'common', 'Heart Starter'], [10, 'common'], [50, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `Engine Builder ${roman(i)}`, t => `Log ${t} cardio session${t === 1 ? '' : 's'}.`)
@@ -127,12 +127,12 @@ family('Climbing', 'climb.hardAttempts', [[50, 'uncommon'], [200, 'rare'], [500,
 // ---------------- Cardio (general + per sport)
 family('Cardio', 'cardio.minutes', [[60, 'common'], [600, 'uncommon'], [3000, 'rare'], [10000, 'epic'], [30000, 'legendary']], ({ i }) => `Endurance ${roman(i)}`, t => `${fmt(t)} total cardio minutes.`)
 family('Cardio', 'cardio.classes', [[3, 'uncommon', 'Cross-Trainer'], [5, 'rare', 'Decathlete']], () => '', t => `Log ${t} different kinds of cardio.`)
-family('Running', 'run.longestKm', [[1, 'common', 'First Kilometre'], [5, 'uncommon', '5K'], [10, 'rare', '10K'], [21.1, 'epic', 'Half Marathon'], [42.2, 'legendary', 'Marathon']], () => '', t => `Run ${t} km in one session.`)
+family('Running', 'run.longestKm', [[1, 'common', 'First Kilometre'], [5, 'uncommon', '5K'], [10, 'rare', '10K'], [21.0975, 'epic', 'Half Marathon'], [42.195, 'legendary', 'Marathon']], () => '', t => `Run ${t} km in one session.`)
 family('Running', 'run.km', [[10, 'common'], [50, 'uncommon'], [100, 'uncommon'], [500, 'rare'], [1000, 'epic'], [5000, 'legendary']], ({ i }) => `Road Runner ${roman(i)}`, t => `Run ${fmt(t)} km in total.`)
 family('Swimming', 'swim.sessions', [[1, 'common', 'Into the Deep'], [10, 'uncommon'], [50, 'rare']], ({ i }) => `Swimmer ${roman(i)}`, t => `Log ${t} swim${t === 1 ? '' : 's'}.`)
 family('Swimming', 'swim.longestKm', [[0.5, 'common'], [1, 'uncommon'], [2, 'rare'], [3.8, 'epic', 'Ironman Swim']], ({ t }) => `Swim ${t} km`, t => `Swim ${t} km in one session.`)
 family('Swimming', 'swim.km', [[10, 'uncommon'], [50, 'rare'], [100, 'epic']], ({ i }) => `Channel Crosser ${roman(i)}`, t => `Swim ${t} km in total.`)
-family('Rowing', 'row.longestKm', [[2, 'uncommon', '2K Erg Test'], [5, 'uncommon'], [10, 'rare'], [21.1, 'epic', 'Half Marathon Row'], [42.2, 'legendary', 'Marathon Row']], ({ t }) => `Row ${t} km`, t => `Row ${t} km in one session.`)
+family('Rowing', 'row.longestKm', [[2, 'uncommon', '2K Erg Test'], [5, 'uncommon'], [10, 'rare'], [21.0975, 'epic', 'Half Marathon Row'], [42.195, 'legendary', 'Marathon Row']], ({ t }) => `Row ${t} km`, t => `Row ${t} km in one session.`)
 family('Rowing', 'row.km', [[10, 'common'], [100, 'uncommon'], [500, 'rare'], [1000, 'epic']], ({ i }) => `Oarsman ${roman(i)}`, t => `Row ${t} km in total.`)
 family('Cycling', 'bike.longestKm', [[20, 'common'], [50, 'uncommon'], [100, 'rare', 'Metric Century'], [160.9, 'epic', 'Century Ride']], ({ t }) => `Ride ${t} km`, t => `Ride ${t} km in one session.`)
 family('Cycling', 'bike.km', [[100, 'common'], [1000, 'uncommon'], [5000, 'rare'], [10000, 'epic']], ({ i }) => `Road Warrior ${roman(i)}`, t => `Ride ${fmt(t)} km in total.`)

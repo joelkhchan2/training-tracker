@@ -3,10 +3,10 @@ import { cn } from '../../lib/cn'
 import { itemAffixes, type GearItem, type Rarity } from '../../domain/game'
 import { RARITY_BORDER, RARITY_TEXT, SLOT_LABEL, formatAffix, rarityLabel } from './gameUi'
 
-export function ProgressBar({ fraction, className, barClassName }: { fraction: number; className?: string; barClassName?: string }) {
+export function ProgressBar({ fraction, className, barClassName, label }: { fraction: number; className?: string; barClassName?: string; label?: string }) {
   const pct = Math.max(0, Math.min(100, fraction * 100))
   return (
-    <div className={cn('h-2 w-full overflow-hidden rounded-full bg-bg', className)} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cn('h-2 w-full overflow-hidden rounded-full bg-border', className)} role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
       <div className={cn('h-full rounded-full bg-accent transition-all', barClassName)} style={{ width: `${pct}%` }} />
     </div>
   )
@@ -27,7 +27,7 @@ export function ItemCard({ item, footer, compact }: { item: GearItem; footer?: R
       {!compact ? (
         <ul className="mt-1 space-y-0.5 text-sm text-text">
           {item.affixes.map((a, i) => <li key={i}>{formatAffix(a)}</li>)}
-          {item.enchant ? <li className="text-cyan-500">Enchant: {formatAffix(item.enchant)}</li> : null}
+          {item.enchant ? <li className="text-[var(--game-enchant)]">Enchant: {formatAffix(item.enchant)}</li> : null}
         </ul>
       ) : (
         <p className="text-xs text-muted">{itemAffixes(item).map(formatAffix).join(' · ')}</p>
