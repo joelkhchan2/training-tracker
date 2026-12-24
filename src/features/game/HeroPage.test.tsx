@@ -31,7 +31,7 @@ function fixture(): GameInput {
 function setup() {
   const input = fixture()
   const snapshot = computeGame(input)
-  useGame.mockReturnValue({ data: { ...input, version: null }, snapshot, isLoading: false, isError: false })
+  useGame.mockReturnValue({ data: { ...input, version: null, gameTablesMissing: false }, snapshot, isLoading: false, isError: false })
   return snapshot
 }
 
@@ -68,6 +68,20 @@ describe('HeroPage', () => {
     render(<MemoryRouter initialEntries={['/hero?tab=bag']}><HeroPage /></MemoryRouter>)
     fireEvent.click(screen.getAllByRole('button', { name: 'Roll d20' })[0])
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ type: 'openChest' }), expect.anything())
+  })
+
+  it('fights in the arena with banked energy', () => {
+    const snap = setup()
+    render(<MemoryRouter initialEntries={['/hero?tab=arena']}><HeroPage /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: `Fight (${snap.arena.energy} energy)` }))
+    expect(mutate).toHaveBeenCalledWith({ type: 'arenaFight' }, expect.anything())
+  })
+
+  it('explains when the game tables are missing', () => {
+    const input = fixture()
+    useGame.mockReturnValue({ data: { ...input, version: null, gameTablesMissing: true }, snapshot: computeGame(input), isLoading: false, isError: false })
+    render(<MemoryRouter><HeroPage /></MemoryRouter>)
+    expect(screen.getByText(/not set up on the server yet/)).toBeInTheDocument()
   })
 
   it('shows shop stock with prices', () => {

@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
-import { XP_RULES, type DailyQuestKey, type GameSnapshot, type GameState } from '../../domain/game'
+import type { DailyQuestKey, GameSnapshot, QuestTargetEntry } from '../../domain/game'
+
+type Targets = Omit<QuestTargetEntry, 'from'>
 import { ProgressBar } from './GameBits'
 
 export interface QuestsTabProps {
   snapshot: GameSnapshot
-  questTargets: GameState['questTargets']
+  questTargets: Targets
   onToggle: (key: DailyQuestKey, done: boolean) => void
-  onSaveTargets: (t: GameState['questTargets']) => void
+  onSaveTargets: (t: Targets) => void
   busy: boolean
 }
 
@@ -19,6 +21,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, bus
   const best = { pushups: snapshot.metrics['set.maxReps.pushups'] ?? 0, pullups: snapshot.metrics['set.maxReps.pullups'] ?? 0 }
   const allDone = snapshot.dailyQuests.every(q => q.done)
   const { weeklyStreak } = snapshot
+  const xp = snapshot.rules.xp
 
   return (
     <div className="space-y-4">
@@ -32,7 +35,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, bus
             <li key={q.key} className={cn('flex items-center justify-between gap-3 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
               <div className="min-w-0">
                 <p className={cn('font-medium', q.done ? 'text-accent' : 'text-text')}>{q.done ? '✓ ' : ''}{q.label}</p>
-                <p className="text-xs text-muted">{q.target}{q.source === 'auto' ? ' · detected from your log' : ''} · +{XP_RULES.questXp} XP</p>
+                <p className="text-xs text-muted">{q.target}{q.source === 'auto' ? ' · detected from your log' : ''} · +{xp.quest} XP</p>
               </div>
               {q.source === 'auto' ? null : (
                 <Button size="sm" variant={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => onToggle(q.key, !q.done)}>
@@ -43,7 +46,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, bus
           ))}
         </ul>
         <p className="text-xs text-muted">
-          {allDone ? 'All clear today. You rolled the d20 for a bonus.' : `Clear all three for +${XP_RULES.dailyClearXp} XP and a d20 roll: a natural 20 adds +${XP_RULES.critDayXp} XP.`}
+          {allDone ? 'All clear today. You rolled the d20 for a bonus.' : `Clear all three for +${xp.dailyClear} XP and a d20 roll: a natural 20 adds +${xp.critDay} XP.`}
           {' '}Sets you log in a home workout or gym session count automatically.
         </p>
 
@@ -59,6 +62,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, bus
                   onChange={e => setDraft({ ...draft, [k]: { ...draft[k], reps: Number(e.target.value) } })} />
               </div>
             ))}
+            <p className="text-xs text-muted">New targets apply from today; earlier days keep the targets they were judged by.</p>
             <p className="text-xs text-muted">
               Suggested: about half your best set ({best.pushups ? `push-ups 3 x ${Math.max(1, Math.round(best.pushups / 2))}` : 'log a set of push-ups'}; {best.pullups ? `pull-ups 3 x ${Math.max(1, Math.round(best.pullups / 2))}` : 'log a set of pull-ups'}).
             </p>
@@ -85,7 +89,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, bus
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted">Each weekly quest gives +{XP_RULES.weeklyQuestXp} XP. Clear all three for a weekly chest (uncommon or better).</p>
+        <p className="text-xs text-muted">Each weekly quest gives +{xp.weeklyQuest} XP. Clear all three for a weekly chest (uncommon or better).</p>
       </Card>
 
       <Card className="space-y-2">

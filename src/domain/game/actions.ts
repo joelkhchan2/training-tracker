@@ -1,3 +1,4 @@
+import { applyArenaRun, runArena } from './arena'
 import { enchantItem, openChest, rollAffix, sellValue, slotsForItem } from './loot'
 import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
@@ -18,6 +19,7 @@ export type GameAction =
   | { type: 'enchant'; itemId: string }
   | { type: 'reforge'; itemId: string }
   | { type: 'setQuestTargets'; pushups: QuestTarget; pullups: QuestTarget }
+  | { type: 'arenaFight' }
 
 export interface ActionContext { userId: string; now: string; today: string; snapshot: GameSnapshot }
 
@@ -90,7 +92,8 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       const offer = consumableOffers(snapshot.bonuses.shop_discount).find(o => o.kind === action.kind)
       if (!offer) throw new GameActionError('Unknown item.')
       if (snapshot.gp < offer.price) throw new GameActionError('Not enough GP.')
-      const ref = action.kind === 'chest' ? `shop:chest:${now}` : undefined
+      // Count-based key: unique even for two purchases in the same millisecond.
+      const ref = action.kind === 'chest' ? `shop:chest:${state.purchases.filter(p => p.kind === 'chest').length}` : undefined
       return { ...state, purchases: [...state.purchases, { at: now, kind: action.kind, cost: offer.price, ref }] }
     }
     case 'rerollShop': {
@@ -126,7 +129,14 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'setQuestTargets': {
       const clean = (t: QuestTarget): QuestTarget => ({ sets: clamp(Math.round(t.sets), 1, 20), reps: clamp(Math.round(t.reps), 1, 500) })
-      return { ...state, questTargets: { pushups: clean(action.pushups), pullups: clean(action.pullups) } }
+      // Targets apply from today onward; earlier days keep the targets they were judged by.
+      const entry = { from: today, pushups: clean(action.pushups), pullups: clean(action.pullups) }
+      return { ...state, questTargetLog: [...state.questTargetLog.filter(e => e.from !== today), entry] }
+    }
+    case 'arenaFight': {
+      if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')
+      const run = runArena({ userId, arena: state.arena, hero: snapshot.arena.hero, energy: snapshot.arena.energy, at: now })
+      return { ...state, arena: applyArenaRun(state.arena, run) }
     }
   }
 }

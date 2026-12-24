@@ -1,8 +1,9 @@
 import type { Rarity } from './types'
+import type { Ruleset } from './rules'
 
 export type AchievementCategory =
   | 'Consistency' | 'Strength' | 'Bodyweight' | 'Holds' | 'Climbing' | 'Cardio' | 'Running' | 'Swimming'
-  | 'Rowing' | 'Cycling' | 'Walking & Hiking' | 'Steps' | 'Quests' | 'Character' | 'Loot' | 'Secret'
+  | 'Rowing' | 'Cycling' | 'Walking & Hiking' | 'Steps' | 'Quests' | 'Character' | 'Loot' | 'Arena' | 'Secret'
 
 export interface AchievementDef {
   key: string
@@ -21,20 +22,11 @@ export interface AchievementDef {
 
 export interface AchievementReward { xp: number; gp: number; rerollTokens: number; enchantScrolls: number; streakFreezes: number; chestFloor: Rarity | null }
 
-const XP: Record<Rarity, number> = { common: 5, uncommon: 10, rare: 25, epic: 50, legendary: 100 }
-const GP: Record<Rarity, number> = { common: 2, uncommon: 5, rare: 10, epic: 25, legendary: 50 }
-const CHEST: Record<Rarity, Rarity | null> = { common: null, uncommon: null, rare: 'uncommon', epic: 'rare', legendary: 'epic' }
-
-export function achievementReward(def: AchievementDef): AchievementReward {
-  const r = def.rarity
-  return {
-    xp: def.meta ? 0 : XP[r],
-    gp: GP[r],
-    rerollTokens: r === 'epic' || r === 'legendary' ? 1 : 0,
-    enchantScrolls: r === 'epic' || r === 'legendary' ? 1 : 0,
-    streakFreezes: r === 'legendary' ? 1 : 0,
-    chestFloor: CHEST[r],
-  }
+/** Rewards for unlocking, from the ruleset in force on the unlock date. Meta achievements never
+ *  grant XP, so levels cannot feed back into themselves. */
+export function achievementReward(def: AchievementDef, rules: Ruleset): AchievementReward {
+  const r = rules.achievement[def.rarity]
+  return { xp: def.meta ? 0 : r.xp, gp: r.gp, rerollTokens: r.reroll, enchantScrolls: r.scroll, streakFreezes: r.freeze, chestFloor: r.chestFloor }
 }
 
 type Tier = [threshold: number, rarity: Rarity, name?: string]
@@ -164,6 +156,11 @@ family('Loot', 'shop.purchases', [[1, 'common', 'First Purchase'], [10, 'uncommo
 family('Loot', 'items.sold', [[1, 'common', 'Pawnbroker'], [25, 'uncommon']], ({ i }) => `Merchant ${roman(i)}`, t => `Sell ${t} item${t === 1 ? '' : 's'}.`, { meta: true })
 family('Loot', 'loot.critFail', [[1, 'uncommon', 'Critical Fail']], () => '', () => 'Roll a natural 1 on a chest.', { meta: true, hidden: true })
 
+// ---------------- Arena (meta)
+family('Arena', 'arena.maxStage', [[5, 'common', 'First Blood'], [10, 'common'], [25, 'uncommon'], [50, 'rare'], [100, 'epic'], [200, 'legendary']], ({ t }) => `Stage ${t}`, t => `Reach arena stage ${t}.`, { meta: true })
+family('Arena', 'arena.bosses', [[1, 'uncommon', 'Giant Slayer'], [5, 'rare'], [10, 'epic'], [20, 'legendary']], ({ i }) => `Boss Hunter ${roman(i)}`, t => `Defeat ${t} arena boss${t === 1 ? '' : 'es'}.`, { meta: true })
+family('Arena', 'arena.wins', [[10, 'common'], [100, 'uncommon'], [500, 'rare'], [2000, 'epic']], ({ i }) => `Gladiator ${roman(i)}`, t => `Win ${t} arena fights.`, { meta: true })
+
 // ---------------- Secret
 const SECRETS: [string, string, string, Rarity][] = [
   ['special.christmas', 'Festive Gains', 'Train on December 25.', 'rare'],
@@ -178,5 +175,5 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = defs
 
 export const ACHIEVEMENT_CATEGORIES: readonly AchievementCategory[] = [
   'Consistency', 'Strength', 'Bodyweight', 'Holds', 'Climbing', 'Cardio', 'Running', 'Swimming', 'Rowing',
-  'Cycling', 'Walking & Hiking', 'Steps', 'Quests', 'Character', 'Loot', 'Secret',
+  'Cycling', 'Walking & Hiking', 'Steps', 'Quests', 'Character', 'Loot', 'Arena', 'Secret',
 ]

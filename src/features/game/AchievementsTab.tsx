@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
-import { ACHIEVEMENT_CATEGORIES, achievementReward, type AchievementStatus, type GameSnapshot } from '../../domain/game'
+import { ACHIEVEMENT_CATEGORIES, achievementReward, type AchievementStatus, type GameSnapshot, type Ruleset } from '../../domain/game'
 import { ProgressBar, RarityName } from './GameBits'
 import { RARITY_BG, RARITY_BORDER, formatDate, rarityLabel } from './gameUi'
 
 type Filter = 'all' | 'unlocked' | 'locked'
 
-function AchievementRow({ a }: { a: AchievementStatus }) {
+function AchievementRow({ a, rules }: { a: AchievementStatus; rules: Ruleset }) {
   const { def, unlockedAt, value } = a
   const secret = def.hidden && !unlockedAt
-  const r = achievementReward(def)
+  const r = achievementReward(def, rules)
   const reward = [r.xp ? `${r.xp} XP` : null, `${r.gp} GP`, r.chestFloor ? `${r.chestFloor}+ chest` : null].filter(Boolean).join(' · ')
   return (
     <li className={cn('rounded-xl border p-3', unlockedAt ? RARITY_BORDER[def.rarity] : 'border-border opacity-80')}>
@@ -72,7 +72,7 @@ export function AchievementsTab({ snapshot }: { snapshot: GameSnapshot }) {
               <h3 className="font-semibold text-text">{cat}</h3>
               <span className="text-sm text-muted">{got}/{all.length} {isOpen ? '▾' : '▸'}</span>
             </button>
-            {isOpen ? <ul className="space-y-2">{list.map(a => <AchievementRow key={a.def.key} a={a} />)}</ul> : null}
+            {isOpen ? <ul className="space-y-2">{list.map(a => <AchievementRow key={a.def.key} a={a} rules={snapshot.rules} />)}</ul> : null}
           </Card>
         )
       })}

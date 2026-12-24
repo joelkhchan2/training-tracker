@@ -1,0 +1,80 @@
+import type { Rarity } from './types'
+
+/** All reward tuning lives here, as append-only rulesets.
+ *
+ *  The engine replays history every load, so editing a number in place would silently rewrite
+ *  every past reward (levels could drop, earned chests could vanish). Instead:
+ *    - NEVER edit an existing ruleset (game.test.ts pins RULESET_V1).
+ *    - To retune, append a new ruleset with a later `effectiveFrom` date. Events on or after that
+ *      local date use it; everything before keeps the rules it was earned under.
+ *  The level curve (levels.ts) is deliberately NOT versioned: it maps total XP to a level and is
+ *  pinned by tests. */
+export interface Ruleset {
+  id: string
+  /** Local date (YYYY-MM-DD) from which this ruleset applies. */
+  effectiveFrom: string
+  xp: {
+    strengthPerSet: number
+    strengthSetCap: number
+    homeSetCap: number
+    sessionBonus: number
+    climbingCap: number
+    /** XP per climbing attempt / send on a NEW problem, before the grade factor. */
+    climbAttempt: number
+    climbSend: number
+    /** Multiplier for repeats (problems already sent on an earlier day). */
+    repeatFactor: number
+    /** Grade factor by distance below your max grade before the session: [at/above, -1, -2, lower]. */
+    gradeFactors: [number, number, number, number]
+    cardioPerMinute: number
+    cardioMinuteCap: number
+    /** Minutes assumed per km when a cardio row has distance but no duration. */
+    minutesPerKmFallback: number
+    pr: number
+    prCapPerSession: number
+    quest: number
+    dailyClear: number
+    critDay: number
+    weeklyQuest: number
+  }
+  gp: { session: number; pr: number; quest: number; dailyClear: number; weeklyQuest: number; levelUpBase: number; levelUpPerLevel: number }
+  levelUp: { rerollEvery: number; freezeEvery: number; rareChestEvery: number }
+  achievement: Record<Rarity, { xp: number; gp: number; reroll: number; scroll: number; freeze: number; chestFloor: Rarity | null }>
+  weekly: { sessionGoal: number; dailyQuestGoal: number; varietyGoal: number; clearChestFloor: Rarity }
+  energy: { perSession: number; perQuest: number; cap: number }
+}
+
+export const RULESET_V1: Ruleset = {
+  id: 'v1',
+  effectiveFrom: '0000-01-01',
+  xp: {
+    strengthPerSet: 10, strengthSetCap: 30, homeSetCap: 10, sessionBonus: 25,
+    climbingCap: 300, climbAttempt: 3, climbSend: 5, repeatFactor: 0.3, gradeFactors: [3, 2, 1, 0.5],
+    cardioPerMinute: 2, cardioMinuteCap: 120, minutesPerKmFallback: 6,
+    pr: 20, prCapPerSession: 3,
+    quest: 10, dailyClear: 10, critDay: 30, weeklyQuest: 50,
+  },
+  gp: { session: 10, pr: 5, quest: 3, dailyClear: 5, weeklyQuest: 15, levelUpBase: 20, levelUpPerLevel: 1 },
+  levelUp: { rerollEvery: 2, freezeEvery: 5, rareChestEvery: 10 },
+  achievement: {
+    common: { xp: 5, gp: 2, reroll: 0, scroll: 0, freeze: 0, chestFloor: null },
+    uncommon: { xp: 10, gp: 5, reroll: 0, scroll: 0, freeze: 0, chestFloor: null },
+    rare: { xp: 25, gp: 10, reroll: 0, scroll: 0, freeze: 0, chestFloor: 'uncommon' },
+    epic: { xp: 50, gp: 25, reroll: 1, scroll: 1, freeze: 0, chestFloor: 'rare' },
+    legendary: { xp: 100, gp: 50, reroll: 1, scroll: 1, freeze: 1, chestFloor: 'epic' },
+  },
+  weekly: { sessionGoal: 3, dailyQuestGoal: 10, varietyGoal: 2, clearChestFloor: 'uncommon' },
+  energy: { perSession: 10, perQuest: 2, cap: 50 },
+}
+
+export const RULESETS: readonly Ruleset[] = [RULESET_V1]
+
+/** The ruleset in force on a local date (latest effectiveFrom <= date). */
+export function rulesFor(date: string): Ruleset {
+  let r = RULESETS[0]
+  for (const x of RULESETS) if (x.effectiveFrom <= date) r = x
+  return r
+}
+
+/** The ruleset in force now (for display text). */
+export function currentRules(today: string): Ruleset { return rulesFor(today) }

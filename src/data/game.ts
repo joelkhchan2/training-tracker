@@ -7,7 +7,18 @@ import {
 import { getSupabase } from './supabase'
 
 /** Everything the game engine needs except the clock. */
-export type GameData = Omit<GameInput, 'today' | 'now'> & { version: number | null }
+export type GameData = Omit<GameInput, 'today' | 'now'> & {
+  version: number | null
+  /** True when migration 0020 (game tables) is not applied yet: the game still computes from
+   *  history, but nothing can be saved. */
+  gameTablesMissing: boolean
+}
+
+/** PostgREST / Postgres codes for a table that does not exist. */
+export function isMissingTable(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code
+  return code === '42P01' || code === 'PGRST205'
+}
 
 export function todayLocal(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -49,11 +60,16 @@ export async function fetchGameData(userId: string): Promise<GameData> {
     fetchAll<{ date: string; steps: number | null; body_weight: number | null }>(
       (f, t) => sb.from('daily_checkins').select('date, steps, body_weight').eq('user_id', userId).order('date').range(f, t)),
     fetchAll<{ quest_date: string; quest_key: string; completed_at: string }>(
-      (f, t) => sb.from('game_quest_completions').select('quest_date, quest_key, completed_at').eq('user_id', userId).order('quest_date').range(f, t)),
+      (f, t) => sb.from('game_quest_completions').select('quest_date, quest_key, completed_at').eq('user_id', userId).order('quest_date').order('quest_key').range(f, t))
+      .catch((e: unknown) => { if (isMissingTable(e)) return null; throw e }),
     sb.from('game_state').select('state, version').eq('user_id', userId).maybeSingle(),
   ])
-  if (stateRes.error) throw stateRes.error
-  const row = stateRes.data as { state: unknown; version: number } | null
+  let gameTablesMissing = quests === null
+  if (stateRes.error) {
+    if (isMissingTable(stateRes.error)) gameTablesMissing = true
+    else throw stateRes.error
+  }
+  const row = (stateRes.error ? null : stateRes.data) as { state: unknown; version: number } | null
 
   return {
     userId,
@@ -72,14 +88,17 @@ export async function fetchGameData(userId: string): Promise<GameData> {
       value: Number(p.value), weight: p.weight == null ? null : Number(p.weight), reps: p.reps, date: p.date_achieved.slice(0, 10),
     })),
     checkins: checkins.map(c => ({ date: c.date, steps: c.steps, bodyWeight: c.body_weight == null ? null : Number(c.body_weight) })),
-    questCompletions: quests.map(q => ({ date: q.quest_date, questKey: q.quest_key, at: q.completed_at })),
+    questCompletions: (quests ?? []).map(q => ({ date: q.quest_date, questKey: q.quest_key, at: q.completed_at })),
     state: row ? coerceGameState(row.state) : emptyGameState(),
     version: row ? row.version : null,
+    gameTablesMissing,
   }
 }
 
 export function useGameData(userId: string | undefined) {
-  return useQuery({ queryKey: ['game', userId], enabled: !!userId, queryFn: () => fetchGameData(userId as string) })
+  // History changes invalidate ['game'] explicitly (workout/climb/cardio saves, deletes), so a
+  // short stale window just avoids eight reads on every window focus.
+  return useQuery({ queryKey: ['game', userId], enabled: !!userId, staleTime: 60_000, queryFn: () => fetchGameData(userId as string) })
 }
 
 export function snapshotFor(data: GameData, now = new Date()): GameSnapshot {
@@ -122,9 +141,10 @@ export function useGameAction(userId: string | undefined) {
       if (!userId) throw new Error('Not signed in')
       for (let attempt = 0; attempt < 3; attempt++) {
         const cached = queryClient.getQueryData<GameData>(['game', userId]) ?? await fetchGameData(userId)
+        if (cached.gameTablesMissing) throw new Error('The game is not set up on the server yet (migration 0020).')
         const { data: row, error } = await getSupabase().from('game_state').select('state, version').eq('user_id', userId).maybeSingle()
         if (error) throw error
-        const fresh: GameData = { ...cached, state: row ? coerceGameState(row.state) : emptyGameState(), version: row ? (row as { version: number }).version : null }
+        const fresh: GameData = { ...cached, gameTablesMissing: false, state: row ? coerceGameState(row.state) : emptyGameState(), version: row ? (row as { version: number }).version : null }
         const now = new Date()
         const snapshot = snapshotFor(fresh, now)
         const after = applyGameAction(fresh.state, action, { userId, now: now.toISOString(), today: todayLocal(now), snapshot })
@@ -148,6 +168,7 @@ export function useToggleQuest(userId: string | undefined) {
   return useMutation<void, Error, { key: DailyQuestKey; done: boolean }>({
     mutationFn: async ({ key, done }) => {
       if (!userId) throw new Error('Not signed in')
+      if (queryClient.getQueryData<GameData>(['game', userId])?.gameTablesMissing) throw new Error('The game is not set up on the server yet (migration 0020).')
       const sb = getSupabase()
       const date = todayLocal()
       const { error } = done

@@ -49,10 +49,11 @@ export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : 'Something went wrong.'
 }
 
-export type HeroTab = 'character' | 'quests' | 'achievements' | 'bag' | 'shop'
+export type HeroTab = 'character' | 'quests' | 'arena' | 'achievements' | 'bag' | 'shop'
 export const HERO_TABS: { id: HeroTab; label: string }[] = [
   { id: 'character', label: 'Hero' },
   { id: 'quests', label: 'Quests' },
+  { id: 'arena', label: 'Arena' },
   { id: 'achievements', label: 'Feats' },
   { id: 'bag', label: 'Bag' },
   { id: 'shop', label: 'Shop' },

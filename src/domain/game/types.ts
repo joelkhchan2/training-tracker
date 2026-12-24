@@ -60,6 +60,30 @@ export interface TokenUse { at: string; kind: 'reroll' | 'enchant'; ref: string 
 
 export interface QuestTarget { sets: number; reps: number }
 
+/** Quest targets take effect from a local date onward, so changing them never rewrites the
+ *  auto-detection of earlier days. */
+export interface QuestTargetEntry { from: string; pushups: QuestTarget; pullups: QuestTarget }
+
+export interface ArenaClaim {
+  at: string
+  /** Fights resolved in this claim, and the global fight index the claim started at. */
+  fights: number
+  fromFight: number
+  wins: number
+  losses: number
+  gp: number
+  stageBefore: number
+  stageAfter: number
+  /** Wins banked toward clearing the current stage after this claim. */
+  progressAfter: number
+  /** Boss stages cleared for the first time in this claim. */
+  bosses: number[]
+  /** Hero stats used, so the claim can be replayed and audited. */
+  hero?: { hp: number; atk: number; crit: number; dodge: number }
+}
+export interface ArenaState { stage: number; progress: number; fights: number; maxStage: number; claims: ArenaClaim[] }
+export function emptyArena(): ArenaState { return { stage: 1, progress: 0, fights: 0, maxStage: 1, claims: [] } }
+
 /** The persisted per-user game document (game_state.state). Everything else is derived. */
 export interface GameState {
   v: 1
@@ -70,16 +94,24 @@ export interface GameState {
   sales: Sale[]
   tokenUses: TokenUse[]
   shop: { date: string; rerolls: number; bought: number[] } | null
-  questTargets: { pushups: QuestTarget; pullups: QuestTarget }
+  questTargetLog: QuestTargetEntry[]
+  arena: ArenaState
 }
 
-export const DEFAULT_QUEST_TARGETS: GameState['questTargets'] = {
+export const DEFAULT_QUEST_TARGETS: Omit<QuestTargetEntry, 'from'> = {
   pushups: { sets: 3, reps: 15 },
   pullups: { sets: 3, reps: 5 },
 }
 
 export function emptyGameState(): GameState {
-  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargets: DEFAULT_QUEST_TARGETS }
+  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena() }
+}
+
+/** Targets in force on a local date: the latest entry with from <= date, else the defaults. */
+export function questTargetsFor(log: QuestTargetEntry[], date: string): Omit<QuestTargetEntry, 'from'> {
+  let best: QuestTargetEntry | null = null
+  for (const e of log) if (e.from <= date && (!best || e.from >= best.from)) best = e
+  return best ? { pushups: best.pushups, pullups: best.pullups } : DEFAULT_QUEST_TARGETS
 }
 
 /** Defensive coercion of a stored jsonb document; never throws. */
@@ -88,12 +120,28 @@ export function coerceGameState(raw: unknown): GameState {
   if (!raw || typeof raw !== 'object') return base
   const r = raw as Partial<GameState>
   const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : [])
-  const qt = (r.questTargets ?? {}) as Partial<GameState['questTargets']>
   const target = (t: unknown, d: QuestTarget): QuestTarget => {
     const o = (t ?? {}) as Partial<QuestTarget>
     const sets = Number.isFinite(o.sets) && (o.sets as number) > 0 ? Math.round(o.sets as number) : d.sets
     const reps = Number.isFinite(o.reps) && (o.reps as number) > 0 ? Math.round(o.reps as number) : d.reps
     return { sets, reps }
+  }
+  const entry = (e: unknown, from: string): QuestTargetEntry => {
+    const o = (e ?? {}) as Partial<QuestTargetEntry>
+    return { from: typeof o.from === 'string' ? o.from : from, pushups: target(o.pushups, DEFAULT_QUEST_TARGETS.pushups), pullups: target(o.pullups, DEFAULT_QUEST_TARGETS.pullups) }
+  }
+  // Older documents stored a single `questTargets`; treat it as in force since the beginning.
+  const legacy = (r as { questTargets?: unknown }).questTargets
+  const questTargetLog = Array.isArray(r.questTargetLog)
+    ? r.questTargetLog.map(e => entry(e, '0000-01-01'))
+    : legacy ? [entry(legacy, '0000-01-01')] : []
+  const a = (r.arena ?? {}) as Partial<ArenaState>
+  const arena: ArenaState = {
+    stage: Number.isFinite(a.stage) && (a.stage as number) >= 1 ? Math.floor(a.stage as number) : 1,
+    progress: Number.isFinite(a.progress) && (a.progress as number) >= 0 ? Math.floor(a.progress as number) : 0,
+    fights: Number.isFinite(a.fights) && (a.fights as number) >= 0 ? Math.floor(a.fights as number) : 0,
+    maxStage: Number.isFinite(a.maxStage) && (a.maxStage as number) >= 1 ? Math.floor(a.maxStage as number) : 1,
+    claims: arr<ArenaClaim>(a.claims),
   }
   return {
     v: 1,
@@ -104,10 +152,8 @@ export function coerceGameState(raw: unknown): GameState {
     sales: arr<Sale>(r.sales),
     tokenUses: arr<TokenUse>(r.tokenUses),
     shop: r.shop && typeof r.shop === 'object' ? { date: String(r.shop.date), rerolls: Number(r.shop.rerolls) || 0, bought: arr<number>(r.shop.bought) } : null,
-    questTargets: {
-      pushups: target(qt.pushups, DEFAULT_QUEST_TARGETS.pushups),
-      pullups: target(qt.pullups, DEFAULT_QUEST_TARGETS.pullups),
-    },
+    questTargetLog,
+    arena,
   }
 }
 

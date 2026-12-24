@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sessionEventTime, todayLocal } from './game'
+import { isMissingTable, sessionEventTime, todayLocal } from './game'
 
 describe('game data helpers', () => {
   it('uses the start time only when it falls on the logged date', () => {
@@ -9,5 +9,11 @@ describe('game data helpers', () => {
   })
   it('formats the local date', () => {
     expect(todayLocal(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')
+  })
+  it('recognises a missing-table error from Postgres or PostgREST', () => {
+    expect(isMissingTable({ code: '42P01' })).toBe(true)
+    expect(isMissingTable({ code: 'PGRST205' })).toBe(true)
+    expect(isMissingTable({ code: '23505' })).toBe(false)
+    expect(isMissingTable(null)).toBe(false)
   })
 })

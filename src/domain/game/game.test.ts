@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { ACHIEVEMENTS } from './achievements'
 import { applyGameAction, GameActionError } from './actions'
 import { bodyweightKey, cardioClass, holdKey, liftKey } from './classify'
-import { computeGame, XP_RULES } from './engine'
+import { computeGame } from './engine'
+import { RULESET_V1 } from './rules'
 import { levelFromXp, totalXpForLevel, xpToNext } from './levels'
 import { EPIC_PITY, makeBonusTimeline, openChest, rarityFromRoll, sumBonuses, xpMultiplier } from './loot'
 import { hashString, seededRng } from './rng'
@@ -112,7 +113,7 @@ describe('computeGame', () => {
     const sessions = Array.from({ length: 12 }, (_, i) => sess(`s${i}`, `2026-11-${String(i + 1).padStart(2, '0')}`))
     const sets = sessions.flatMap(s => [set(s.id, 'Squat', 225, 5), set(s.id, 'Squat', 225, 5), set(s.id, 'Push-ups', null, 20)])
     const snap = computeGame(input({ sessions, sets }))
-    const perSession = 3 * XP_RULES.strengthPerSet + XP_RULES.sessionBonus
+    const perSession = 3 * RULESET_V1.xp.strengthPerSet + RULESET_V1.xp.sessionBonus
     expect(snap.xpByCategory.strength).toBeGreaterThanOrEqual(12 * perSession)
     const unlocked = new Set(snap.achievements.filter(a => a.unlockedAt).map(a => a.def.key))
     expect(unlocked.has('sessions.total:1')).toBe(true)
