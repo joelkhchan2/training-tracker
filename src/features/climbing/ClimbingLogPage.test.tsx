@@ -126,7 +126,7 @@ describe('ClimbingLogPage', () => {
     render(<ClimbingLogPage />)
     const inputs = screen.getAllByLabelText('V4 sends')
     expect(inputs[inputs.length - 1]).toHaveValue('0')
-  })
+  }, 15_000) // renders the grade table (V0-V12) twice; slow under jsdom
 
   it('saves normalized rows: includes projecting (attempts, 0 sends) and clamps sends-only', () => {
     render(<ClimbingLogPage />)

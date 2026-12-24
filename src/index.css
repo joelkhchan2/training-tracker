@@ -106,3 +106,23 @@ body {
 #root {
   min-height: 100dvh;
 }
+
+/* Game rarity colours. Bright on dark themes; darker shades on the light themes (daylight, arctic)
+   so rarity names keep >= 4.5:1 contrast on white surfaces. */
+:root {
+  --rarity-common: #a1a1aa;
+  --rarity-uncommon: #22c55e;
+  --rarity-rare: #3b82f6;
+  --rarity-epic: #a855f7;
+  --rarity-legendary: #f97316;
+  --game-enchant: #06b6d4;
+}
+[data-theme="daylight"],
+[data-theme="arctic"] {
+  --rarity-common: #52525b;
+  --rarity-uncommon: #15803d;
+  --rarity-rare: #1d4ed8;
+  --rarity-epic: #7e22ce;
+  --rarity-legendary: #c2410c;
+  --game-enchant: #0e7490;
+}

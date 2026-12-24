@@ -1,0 +1,186 @@
+import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
+import { Card } from '../../components/ui/Card'
+import { cn } from '../../lib/cn'
+import type { DailyQuestKey, GameSnapshot, ResolvedTargets } from '../../domain/game'
+import { ProgressBar } from './GameBits'
+import { HIGHLIGHT_BORDER, HIGHLIGHT_TEXT, formatMonth } from './gameUi'
+
+type Targets = ResolvedTargets
+
+export interface QuestsTabProps {
+  snapshot: GameSnapshot
+  questTargets: Targets
+  onToggle: (key: DailyQuestKey, done: boolean) => void
+  onSaveTargets: (t: Targets) => void
+  onWager: (stake: number) => void
+  busy: boolean
+}
+
+type Draft = { puSets: string; puReps: string; plSets: string; plReps: string; weekly: string; steps: string }
+const FIELDS: { key: keyof Draft; label: string; min: number; max: number }[] = [
+  { key: 'puSets', label: 'Push-up sets', min: 1, max: 20 },
+  { key: 'puReps', label: 'Push-up reps', min: 1, max: 500 },
+  { key: 'plSets', label: 'Pull-up sets', min: 1, max: 20 },
+  { key: 'plReps', label: 'Pull-up reps', min: 1, max: 500 },
+  { key: 'weekly', label: 'Weekly sessions', min: 1, max: 7 },
+  { key: 'steps', label: 'Daily steps', min: 1000, max: 50000 },
+]
+/** Returns an error message for a field, or null when it is a whole number in range. */
+function fieldError(value: string, min: number, max: number): string | null {
+  if (value.trim() === '') return 'Required'
+  const n = Number(value)
+  if (!Number.isInteger(n)) return 'Whole number'
+  if (n < min || n > max) return `${min.toLocaleString()}-${max.toLocaleString()}`
+  return null
+}
+
+const chip = (active: boolean) => cn('min-h-11 rounded-full border px-3 text-sm', active ? 'border-accent font-semibold text-accent' : 'border-border text-muted')
+
+export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onWager, busy }: QuestsTabProps) {
+  const [editing, setEditing] = useState(false)
+  const toDraft = (): Draft => ({
+    puSets: String(questTargets.pushups.sets), puReps: String(questTargets.pushups.reps),
+    plSets: String(questTargets.pullups.sets), plReps: String(questTargets.pullups.reps),
+    weekly: String(snapshot.goals.nextWeeklySessions), steps: String(snapshot.goals.steps),
+  })
+  const [draft, setDraft] = useState<Draft>(toDraft)
+  const [stake, setStake] = useState(25)
+  const best = { pushups: snapshot.metrics['set.maxReps.pushups'] ?? 0, pullups: Math.max(snapshot.metrics['set.maxReps.pullups'] ?? 0, snapshot.metrics['set.maxReps.chinups'] ?? 0) }
+  const allDone = snapshot.dailyQuests.every(q => q.done)
+  const { weeklyStreak } = snapshot
+  const xp = snapshot.rules.xp
+  const errors = Object.fromEntries(FIELDS.map(f => [f.key, fieldError(draft[f.key], f.min, f.max)])) as Record<keyof Draft, string | null>
+  const valid = Object.values(errors).every(e => e == null)
+  const stakeOptions = [10, 25, 50, 100, snapshot.rules.wager.maxStake].filter((v, i, a) => a.indexOf(v) === i)
+
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <h3 className="font-semibold text-text">Daily quests</h3>
+          <span className="text-xs text-muted">Clear streak: {snapshot.dailyClearStreak} day{snapshot.dailyClearStreak === 1 ? '' : 's'}</span>
+        </div>
+        <ul className="space-y-2">
+          {snapshot.dailyQuests.map(q => (
+            <li key={q.key} className={cn('flex items-center justify-between gap-3 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
+              <div className="min-w-0">
+                <p className={cn('font-medium', q.done ? 'text-accent' : 'text-text')}>{q.done ? 'Done: ' : ''}{q.label}</p>
+                <p className="text-xs text-muted">{q.key === 'steps10k' ? 'Tap when you hit it' : q.target}{q.source === 'auto' ? ' · detected from your log' : ''} · +{xp.quest} XP</p>
+              </div>
+              {q.source === 'auto' ? null : (
+                <Button size="sm" variant={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => onToggle(q.key, !q.done)}>
+                  {q.done ? 'Undo' : 'Done'}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted">
+          {allDone ? 'All clear today. You rolled the d20 for a bonus.' : `Clear all three for +${xp.dailyClear} XP and a d20 roll: a natural 20 adds +${xp.critDay} XP.`}
+          {' '}Sets you log in a home workout or gym session count automatically.
+        </p>
+
+        {editing ? (
+          <form className="space-y-2 rounded-xl border border-border p-3" onSubmit={e => { e.preventDefault(); if (valid) { onSaveTargets({
+            pushups: { sets: Number(draft.puSets), reps: Number(draft.puReps) }, pullups: { sets: Number(draft.plSets), reps: Number(draft.plReps) },
+            weeklySessions: Number(draft.weekly), steps: Number(draft.steps),
+          }); setEditing(false) } }}>
+            <div className="grid grid-cols-2 gap-2">
+              {FIELDS.map(f => (
+                <label key={f.key} className="space-y-1 text-sm text-text">
+                  <span className="block text-xs text-muted">{f.label}</span>
+                  <input aria-label={f.label} aria-invalid={!!errors[f.key]} inputMode="numeric" type="number" min={f.min} max={f.max}
+                    step={f.key === 'steps' ? 500 : 1}
+                    className={cn('min-h-11 w-full rounded-lg border bg-bg px-2 text-text', errors[f.key] ? 'border-danger' : 'border-border')}
+                    value={draft[f.key]} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} />
+                  {errors[f.key] ? <span className="block text-xs text-danger">{errors[f.key]}</span> : null}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-muted">Goals you set yourself work better than fixed ones. Push-up, pull-up and step targets start tomorrow; the weekly goal starts next Monday. Days already under way keep the targets they were judged by.</p>
+            <p className="text-xs text-muted">
+              Suggested: about half your best set ({best.pushups ? `push-ups ${Math.max(1, Math.round(best.pushups / 2))}` : 'log a set of push-ups'}; {best.pullups ? `pull-ups ${Math.max(1, Math.round(best.pullups / 2))}` : 'log a set of pull-ups'}).
+            </p>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={() => { setDraft(toDraft()); setEditing(false) }}>Cancel</Button>
+              <Button size="sm" type="submit" disabled={busy || !valid}>Save targets</Button>
+            </div>
+          </form>
+        ) : (
+          <button type="button" className="min-h-11 text-sm text-accent underline" onClick={() => { setDraft(toDraft()); setEditing(true) }}>Edit your goals</button>
+        )}
+      </Card>
+
+      <Card className="space-y-3">
+        <h3 className="font-semibold text-text">Weekly quests</h3>
+        <ul className="space-y-3">
+          {snapshot.weeklyQuests.map(w => (
+            <li key={w.key} className="space-y-1">
+              <div className="flex items-baseline justify-between text-sm">
+                <span className={w.done ? 'text-accent' : 'text-text'}>{w.done ? 'Done: ' : ''}{w.label}</span>
+                <span className="text-xs text-muted">{w.progress}/{w.target}</span>
+              </div>
+              <ProgressBar fraction={w.progress / w.target} label={w.label} />
+            </li>
+          ))}
+        </ul>
+        <p className="text-xs text-muted">Each weekly quest gives +{xp.weeklyQuest} XP. Two of them change every Monday, picked from what you actually train. Clear all of them for a weekly chest (uncommon or better).</p>
+      </Card>
+
+      <Card className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <h3 className="font-semibold text-text">Monthly challenge</h3>
+          <span className="text-xs text-muted">{formatMonth(snapshot.monthly.month)}</span>
+        </div>
+        <div className="flex items-baseline justify-between text-sm">
+          <span className={snapshot.monthly.done ? 'text-accent' : 'text-text'}>{snapshot.monthly.done ? 'Done: ' : ''}{snapshot.monthly.goal} sessions this month</span>
+          <span className="text-xs text-muted">{Math.min(snapshot.monthly.sessions, snapshot.monthly.goal)}/{snapshot.monthly.goal}</span>
+        </div>
+        <ProgressBar fraction={snapshot.monthly.sessions / snapshot.monthly.goal} label="Monthly challenge" />
+        <p className="text-xs text-muted">Your weekly goal on the 1st, times 4. +{snapshot.rules.monthly.xp} XP and a rare-or-better chest. The first session of each month also gives a fresh-start bonus.</p>
+      </Card>
+
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">Weekly streak</h3>
+        <p className="text-3xl font-bold text-text">{weeklyStreak.current} <span className="text-base font-normal text-muted">week{weeklyStreak.current === 1 ? '' : 's'}</span></p>
+        <p className="text-sm text-muted">
+          This week: {weeklyStreak.thisWeekSessions}/{weeklyStreak.goal} sessions · best {weeklyStreak.best} week{weeklyStreak.best === 1 ? '' : 's'} · {snapshot.streakFreezes} freeze{snapshot.streakFreezes === 1 ? '' : 's'} (max {snapshot.rules.freezeCap})
+        </p>
+        {snapshot.goals.nextWeeklySessions !== weeklyStreak.goal ? <p className="text-xs text-muted">Your new goal of {snapshot.goals.nextWeeklySessions} sessions starts next Monday.</p> : null}
+        {weeklyStreak.repairable ? (
+          <p className={cn('rounded-xl border p-2 text-sm', HIGHLIGHT_BORDER, HIGHLIGHT_TEXT)}>
+            Last week was missed. Log {weeklyStreak.repairable.sessionsNeeded} sessions this week to restore your streak to {weeklyStreak.repairable.streak} weeks.
+          </p>
+        ) : null}
+        <p className="text-xs text-muted">A week counts when you reach your session goal. Rest days never break it. A missed week uses a streak freeze you already held; without one, a single missed week can be repaired by doing one extra session the week after.</p>
+      </Card>
+
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">Weekly wager</h3>
+        {snapshot.wager ? (
+          <p className="text-sm text-text" role="status">
+            {snapshot.wager.status === 'won' ? `Won: ${snapshot.wager.payout} GP paid out.`
+              : snapshot.wager.status === 'void' ? `Void: the goal was already met when you staked, so your ${snapshot.wager.stake} GP was refunded.`
+                : `${snapshot.wager.stake} GP staked. Hit ${weeklyStreak.goal} sessions this week to get ${snapshot.wager.payout} GP back.`}
+          </p>
+        ) : weeklyStreak.thisWeekSessions >= weeklyStreak.goal ? (
+          <p className="text-sm text-muted">This week's goal is already met. You can wager again next Monday.</p>
+        ) : (
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Stake">
+              {stakeOptions.map(v => (
+                <button key={v} type="button" aria-pressed={stake === v} onClick={() => setStake(v)} className={chip(stake === v)}>{v} GP</button>
+              ))}
+            </div>
+            <Button size="sm" disabled={busy || snapshot.gp < stake} onClick={() => onWager(stake)}>
+              Stake {stake} GP to get {stake * snapshot.rules.wager.payoutMultiplier} GP back
+            </Button>
+            {snapshot.gp < stake ? <p className="text-xs text-muted">You have {snapshot.gp.toLocaleString()} GP.</p> : null}
+          </div>
+        )}
+        <p className="text-xs text-muted">Optional. Stake GP that you will hit this week's session goal; hit it and get {snapshot.rules.wager.payoutMultiplier}x back, miss it and the stake is gone. One wager per week, placed before the goal is met, up to {snapshot.rules.wager.maxStake} GP.</p>
+      </Card>
+    </div>
+  )
+}

@@ -9,7 +9,7 @@ vi.mock('./supabase', () => ({ getSupabase: () => ({ from }) }))
 
 function stub(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {}
-  for (const m of ['select', 'eq', 'in', 'is', 'not', 'order', 'limit', 'gt']) chain[m] = () => chain
+  for (const m of ['select', 'eq', 'in', 'is', 'not', 'order', 'limit', 'gt', 'range']) chain[m] = () => chain
   ;(chain as { then: unknown }).then = (resolve: (v: unknown) => unknown) => resolve(result)
   return chain
 }

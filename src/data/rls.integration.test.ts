@@ -84,3 +84,29 @@ describe.skipIf(!anon)('RLS isolation: favorite_exercises', () => {
     expect(aSeesNone).toEqual([])
   })
 })
+
+describe.skipIf(!anon)('RLS isolation: game tables', () => {
+  it('game_events is own-row and append-only; duplicate ids are rejected; quest completions are own-row', async () => {
+    const a = await makeUser(`gamea_${Date.now()}@test.dev`)
+    const b = await makeUser(`gameb_${Date.now()}@test.dev`)
+    const row = { user_id: a.userId, id: 'open:level:2', at: new Date().toISOString(), delta: { t: 'opened', key: 'level:2' } }
+
+    expect((await a.client.from('game_events').insert(row)).error).toBeNull()
+    // Same id again (retry or a second device) collides on the primary key.
+    expect((await a.client.from('game_events').insert(row)).error).not.toBeNull()
+    // B can neither read nor write A's log.
+    expect((await b.client.from('game_events').select('*').eq('user_id', a.userId)).data).toEqual([])
+    expect((await b.client.from('game_events').insert({ ...row, id: 'x' })).error).not.toBeNull()
+    // Append-only: A's update and delete match no rows (no policy), the row is unchanged.
+    await a.client.from('game_events').update({ delta: { t: 'opened', key: 'hacked' } }).eq('user_id', a.userId).eq('id', row.id)
+    await a.client.from('game_events').delete().eq('user_id', a.userId).eq('id', row.id)
+    const { data: still } = await a.client.from('game_events').select('delta').eq('user_id', a.userId)
+    expect(still).toEqual([{ delta: { t: 'opened', key: 'level:2' } }])
+    // Malformed delta is rejected by the check constraint.
+    expect((await a.client.from('game_events').insert({ ...row, id: 'bad', delta: [] })).error).not.toBeNull()
+
+    expect((await a.client.from('game_quest_completions').insert({ user_id: a.userId, quest_date: '2026-12-24', quest_key: 'pushups' })).error).toBeNull()
+    expect((await b.client.from('game_quest_completions').select('*').eq('user_id', a.userId)).data).toEqual([])
+    expect((await a.client.from('game_quest_completions').insert({ user_id: a.userId, quest_date: '2026-12-24', quest_key: 'nope' })).error).not.toBeNull()
+  })
+})

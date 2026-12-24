@@ -3,6 +3,7 @@ import { cn } from '../../lib/cn'
 
 const TABS = [
   { to: '/', label: 'Home', end: true },
+  { to: '/hero', label: 'Hero', end: false },
   { to: '/history', label: 'History', end: false },
   { to: '/progress', label: 'Progress', end: false },
   { to: '/programs', label: 'Programs', end: false },

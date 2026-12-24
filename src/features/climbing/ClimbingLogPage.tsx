@@ -28,7 +28,7 @@ import { SessionMetaCard } from '../workout/SessionMetaCard'
 import { reorderFromDragEnd } from '../workout/dragReorder'
 import type { PickedExercise } from '../programs/ExercisePicker'
 
-const GRADES = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+const GRADES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 export function ClimbingLogPage() {
   const nav = useNavigate()

@@ -11,6 +11,8 @@ import { useSessionStore } from '../workout/sessionStore'
 import { formatSetsHint } from './formatSetsHint'
 import { usePrefs } from '../settings/usePrefs'
 import { useAdvanceCursor, useSetCursorDay } from '../../data/cursorActions'
+import { HeroHomeCard } from '../game/HeroHomeCard'
+import { GameErrorBoundary } from '../game/GameErrorBoundary'
 
 export function HomePage() {
   const { signOut, user } = useAuth()
@@ -101,6 +103,7 @@ export function HomePage() {
   return (
     <AppShell title="Home" right={signOutLink}>
       <div className="space-y-4">
+        <GameErrorBoundary compact><HeroHomeCard /></GameErrorBoundary>
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-sm font-medium text-muted">{label}</p>
           <Button variant="ghost" size="sm" onClick={() => nav('/programs')}>

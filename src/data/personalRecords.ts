@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { epley1RM, round1, parseVGrade } from '../domain'
 import { getSupabase } from './supabase'
+import { fetchAll } from './fetchAll'
 
 export interface StrengthRecord {
   exerciseId: string
@@ -243,29 +244,31 @@ export function usePersonalRecords(userId: string | undefined) {
         .eq('user_id', userId as string)
       if (prErr) throw prErr
 
-      const { data: sets, error: sErr } = await supabase
+      // Paged: PostgREST caps a response at 1000 rows, so a plain .limit(5000) silently dropped
+      // every set past the first 1000 (and with them, any PR they held).
+      const sets = await fetchAll<unknown>((f, t) => supabase
         .from('strength_sets')
-        .select('exercise_id, session_id, weight, reps, exercises(name, movement_pattern)')
+        .select('exercise_id, session_id, weight, reps, exercises(name, movement_pattern)', { count: 'exact' })
         .eq('user_id', userId as string)
         .eq('is_warmup', false)
         .not('weight', 'is', null)
         .not('reps', 'is', null)
-        .limit(5000)
-      if (sErr) throw sErr
+        .order('id')
+        .range(f, t))
 
       // Separate query, not a relaxed version of the one above: the e1RM/volume query's
       // `.not('weight','is',null).not('reps','is',null)` filter structurally excludes
       // every duration-bearing row (a `timed` row has weight=null, a `weighted_time`
       // row has reps=null) — relaxing it would break epley1RM/tonnage's non-null
       // assumptions.
-      const { data: durSets, error: dErr } = await supabase
+      const durSets = await fetchAll<unknown>((f, t) => supabase
         .from('strength_sets')
-        .select('exercise_id, weight, duration_seconds, exercises(name, movement_pattern)')
+        .select('exercise_id, weight, duration_seconds, exercises(name, movement_pattern)', { count: 'exact' })
         .eq('user_id', userId as string)
         .eq('is_warmup', false)
         .not('duration_seconds', 'is', null)
-        .limit(5000)
-      if (dErr) throw dErr
+        .order('id')
+        .range(f, t))
 
       const { data: sends, error: cErr } = await supabase
         .from('climbing_sends')
