@@ -166,6 +166,9 @@ export function useDeleteSession() {
       const { error } = await getSupabase().from('sessions').delete().eq('id', sessionId)
       if (error) throw error
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sessionHistory'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
+      queryClient.invalidateQueries({ queryKey: ['game'] })
+    },
   })
 }

@@ -84,3 +84,32 @@ describe.skipIf(!anon)('RLS isolation: favorite_exercises', () => {
     expect(aSeesNone).toEqual([])
   })
 })
+
+describe.skipIf(!anon)('RLS isolation: game tables', () => {
+  it('game_state and game_quest_completions are own-row only; the version guard rejects a stale write', async () => {
+    const a = await makeUser(`gamea_${Date.now()}@test.dev`)
+    const b = await makeUser(`gameb_${Date.now()}@test.dev`)
+
+    const { error: insErr } = await a.client.from('game_state').insert({ user_id: a.userId, state: { v: 1 }, version: 1 })
+    expect(insErr).toBeNull()
+    const { data: bSees } = await b.client.from('game_state').select('*').eq('user_id', a.userId)
+    expect(bSees).toEqual([])
+    const { error: bAsA } = await b.client.from('game_state').insert({ user_id: a.userId, state: {}, version: 1 })
+    expect(bAsA).not.toBeNull()
+
+    // Optimistic concurrency: an update guarded on a stale version matches zero rows.
+    const { data: stale } = await a.client.from('game_state').update({ state: { v: 1, x: 1 }, version: 2 })
+      .eq('user_id', a.userId).eq('version', 0).select('version')
+    expect(stale).toEqual([])
+    const { data: fresh } = await a.client.from('game_state').update({ state: { v: 1, x: 1 }, version: 2 })
+      .eq('user_id', a.userId).eq('version', 1).select('version')
+    expect(fresh).toEqual([{ version: 2 }])
+
+    const { error: qErr } = await a.client.from('game_quest_completions').insert({ user_id: a.userId, quest_date: '2026-12-24', quest_key: 'pushups' })
+    expect(qErr).toBeNull()
+    const { data: bSeesQ } = await b.client.from('game_quest_completions').select('*').eq('user_id', a.userId)
+    expect(bSeesQ).toEqual([])
+    const { error: badKey } = await a.client.from('game_quest_completions').insert({ user_id: a.userId, quest_date: '2026-12-24', quest_key: 'nope' })
+    expect(badKey).not.toBeNull()
+  })
+})

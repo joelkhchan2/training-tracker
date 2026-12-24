@@ -19,6 +19,7 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { CardioLogPage } from './features/cardio/CardioLogPage'
 import { ClimbingLogPage } from './features/climbing/ClimbingLogPage'
 import { HomeWorkoutPage } from './features/homeWorkout/HomeWorkoutPage'
+import { HeroPage } from './features/game/HeroPage'
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading, user } = useAuth()
@@ -67,6 +68,7 @@ export function AppRoutes() {
       {/* Authenticated, in-shell (tab bar) — one Protected gate wrapping the layout */}
       <Route element={<Protected><AppLayout /></Protected>}>
         <Route path="/" element={<HomePage />} />
+        <Route path="/hero" element={<HeroPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/progress" element={<ProgressPage />} />
         <Route path="/programs" element={<ProgramsPage />} />

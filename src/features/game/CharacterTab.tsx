@@ -1,0 +1,94 @@
+import { Card } from '../../components/ui/Card'
+import { EQUIP_SLOTS, type GameSnapshot, type Stat as BonusStat } from '../../domain/game'
+import { ProgressBar, RarityName, Stat } from './GameBits'
+import { SLOT_LABEL, formatAffix, formatDate } from './gameUi'
+
+export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; onGoToBag: () => void }) {
+  const { level, stats } = snapshot
+  const bonusList = (Object.entries(snapshot.bonuses) as [BonusStat, number][]).filter(([, v]) => v > 0)
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-2xl font-bold text-text">Level {level.level}</h2>
+          <span className="text-sm font-medium text-accent">{stats.className}{level.paragon ? ' · Paragon' : ''}</span>
+        </div>
+        <ProgressBar fraction={level.fraction} />
+        <p className="text-xs text-muted">
+          {level.intoLevel.toLocaleString()} / {level.needed.toLocaleString()} XP to level {level.level + 1} · {snapshot.totalXp.toLocaleString()} XP total
+        </p>
+      </Card>
+
+      <Card className="space-y-3">
+        <h3 className="font-semibold text-text">Ability scores</h3>
+        <div className="grid grid-cols-3 gap-2">
+          {([['STR', stats.str], ['DEX', stats.dex], ['CON', stats.con]] as const).map(([k, a]) => (
+            <Stat key={k} label={k} value={a.score} sub={`${a.modifier >= 0 ? '+' : ''}${a.modifier}${a.tested ? '' : ' · untested'}`} />
+          ))}
+        </div>
+        <ul className="space-y-0.5 text-xs text-muted">
+          <li>STR: {stats.str.basis}</li>
+          <li>DEX: {stats.dex.basis}</li>
+          <li>CON: {stats.con.basis}</li>
+        </ul>
+        <p className="text-xs text-muted">Scores come only from real training data. Gear never changes them.</p>
+      </Card>
+
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">Purse</h3>
+        <div className="grid grid-cols-4 gap-2">
+          <Stat label="GP" value={snapshot.gp.toLocaleString()} />
+          <Stat label="Rerolls" value={snapshot.rerollTokens} />
+          <Stat label="Scrolls" value={snapshot.enchantScrolls} />
+          <Stat label="Freezes" value={snapshot.streakFreezes} />
+        </div>
+      </Card>
+
+      <Card className="space-y-2">
+        <div className="flex items-baseline justify-between">
+          <h3 className="font-semibold text-text">Equipment</h3>
+          <button type="button" className="text-sm text-accent underline" onClick={onGoToBag}>Manage</button>
+        </div>
+        <ul className="space-y-1">
+          {EQUIP_SLOTS.map(slot => {
+            const it = snapshot.equipped[slot]
+            return (
+              <li key={slot} className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="w-16 shrink-0 text-muted">{SLOT_LABEL[slot]}</span>
+                {it ? <RarityName rarity={it.rarity} className="truncate text-right">{it.name}</RarityName> : <span className="text-muted">Empty</span>}
+              </li>
+            )
+          })}
+        </ul>
+        {bonusList.length > 0 ? (
+          <p className="text-xs text-muted">Active bonuses: {bonusList.map(([stat, value]) => formatAffix({ stat, value })).join(' · ')}</p>
+        ) : <p className="text-xs text-muted">No gear bonuses yet. Open chests in the Bag.</p>}
+      </Card>
+
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">XP by source</h3>
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm">
+          {(Object.entries(snapshot.xpByCategory) as [string, number][]).filter(([, v]) => v > 0).map(([k, v]) => (
+            <li key={k} className="flex justify-between"><span className="capitalize text-muted">{k}</span><span className="text-text">{v.toLocaleString()}</span></li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">Recent rewards</h3>
+        {snapshot.feed.length === 0 ? <p className="text-sm text-muted">Log a workout to start earning XP.</p> : (
+          <ul className="space-y-1">
+            {snapshot.feed.slice(0, 20).map((e, i) => (
+              <li key={`${e.at}-${i}`} className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="min-w-0 truncate text-text">{e.label}</span>
+                <span className="shrink-0 text-xs text-muted">
+                  {e.xp > 0 ? `+${e.xp} XP ` : ''}{e.gp > 0 ? `+${e.gp} GP ` : ''}· {formatDate(e.at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  )
+}

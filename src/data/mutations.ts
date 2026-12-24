@@ -289,6 +289,7 @@ export function useSaveWorkout() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['game'] })
     },
   })
 }

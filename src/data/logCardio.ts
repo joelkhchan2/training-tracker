@@ -46,6 +46,7 @@ export function useLogCardio() {
     },
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
+      queryClient.invalidateQueries({ queryKey: ['game'] })
       if (variables.nextCursor) queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
     },
   })

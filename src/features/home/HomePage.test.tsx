@@ -36,6 +36,9 @@ vi.mock('../../lib/useAuth', () => ({
 
 vi.mock('../../data/queries', () => ({ useActiveWorkout }))
 
+// The hero card has its own tests and data hook; keep Home's tests about Home.
+vi.mock('../game/HeroHomeCard', () => ({ HeroHomeCard: () => null }))
+
 // Real `applyAutofill`/`buildTodayExerciseIdMap` (pure) — only the network call is mocked.
 vi.mock('../../data/exerciseHistory', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../data/exerciseHistory')>()
