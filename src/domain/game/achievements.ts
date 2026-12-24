@@ -18,6 +18,11 @@ export interface AchievementDef {
   /** Meta achievements come from game actions (chests, shop, levels). They never grant XP,
    *  only GP / tokens / chests, so levels cannot feed back into themselves. */
   meta?: boolean
+  /** Local date the achievement was added. REQUIRED for any achievement added after the first
+   *  release (a test enforces it): if its criteria were already met earlier, it unlocks on this
+   *  date, so adding content never rewrites past rewards (e.g. a freeze that would retroactively
+   *  have saved an old streak). */
+  since?: string
 }
 
 export interface AchievementReward { xp: number; gp: number; rerollTokens: number; enchantScrolls: number; streakFreezes: number; chestFloor: Rarity | null }

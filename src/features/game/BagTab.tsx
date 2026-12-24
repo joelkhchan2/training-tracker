@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
-import { RARITIES, rarityRank, sellValue, slotsForItem, type ChestGrant, type EquipSlot, type GameAction, type GameSnapshot, type GearItem, type GearSlot } from '../../domain/game'
+import { RARITIES, rarityRank, sellValue, slotsForItem, type ChestGrant, type EquipSlot, type GameAction, type GameSnapshot, type GearItem, type GearSlot, type Rarity } from '../../domain/game'
+
+const PAGE = 20
 import { ItemCard } from './GameBits'
 import { SLOT_LABEL, rarityLabel, RARITY_TEXT, formatDate } from './gameUi'
 
@@ -18,6 +20,8 @@ type SlotFilter = 'all' | GearSlot
 export function BagTab({ snapshot, busy, run, onOpenChest }: BagTabProps) {
   const [slot, setSlot] = useState<SlotFilter>('all')
   const [confirmSell, setConfirmSell] = useState<string | null>(null)
+  const [shown, setShown] = useState(PAGE)
+  const [confirmBulk, setConfirmBulk] = useState<Rarity | null>(null)
   const equippedIds = new Map<string, EquipSlot>(Object.entries(snapshot.equipped).map(([s, it]) => [it!.id, s as EquipSlot]))
   const items = snapshot.inventory
     .filter(i => slot === 'all' || i.slot === slot)
@@ -74,9 +78,20 @@ export function BagTab({ snapshot, busy, run, onOpenChest }: BagTabProps) {
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap gap-2">
+          {(['common', 'uncommon'] as Rarity[]).map(r => {
+            const n = snapshot.inventory.filter(i => !equippedIds.has(i.id) && rarityRank(i.rarity) <= rarityRank(r)).length
+            if (n === 0) return null
+            return confirmBulk === r ? (
+              <Button key={r} size="sm" variant="danger" disabled={busy} onClick={() => { setConfirmBulk(null); run({ type: 'sellMany', maxRarity: r }) }}>Confirm: sell {n}</Button>
+            ) : (
+              <Button key={r} size="sm" variant="secondary" disabled={busy} onClick={() => setConfirmBulk(r)}>Sell unequipped {r === 'common' ? 'commons' : 'uncommons and below'} ({n})</Button>
+            )
+          })}
+        </div>
         {items.length === 0 ? <p className="text-sm text-muted">Nothing here yet.</p> : (
           <ul className="space-y-2">
-            {items.map(it => (
+            {items.slice(0, shown).map(it => (
               <li key={it.id}>
                 <ItemCard item={it} footer={
                   <>
@@ -97,6 +112,7 @@ export function BagTab({ snapshot, busy, run, onOpenChest }: BagTabProps) {
             ))}
           </ul>
         )}
+        {items.length > shown ? <Button size="sm" variant="ghost" fullWidth onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, items.length - shown)} more of {items.length - shown}</Button> : null}
         <p className="text-xs text-muted">Enchant adds (or replaces) one bonus using a scroll. Reforge rerolls an item's bonuses using a reroll token. Bonus caps: +25% XP per type, +50% GP, +3 luck, -30% shop prices.</p>
         <p className="text-xs text-muted">Rarities: {RARITIES.map(r => rarityLabel(r)).join(' < ')}</p>
       </Card>

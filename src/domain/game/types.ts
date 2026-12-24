@@ -114,49 +114,6 @@ export function questTargetsFor(log: QuestTargetEntry[], date: string): Omit<Que
   return best ? { pushups: best.pushups, pullups: best.pullups } : DEFAULT_QUEST_TARGETS
 }
 
-/** Defensive coercion of a stored jsonb document; never throws. */
-export function coerceGameState(raw: unknown): GameState {
-  const base = emptyGameState()
-  if (!raw || typeof raw !== 'object') return base
-  const r = raw as Partial<GameState>
-  const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : [])
-  const target = (t: unknown, d: QuestTarget): QuestTarget => {
-    const o = (t ?? {}) as Partial<QuestTarget>
-    const sets = Number.isFinite(o.sets) && (o.sets as number) > 0 ? Math.round(o.sets as number) : d.sets
-    const reps = Number.isFinite(o.reps) && (o.reps as number) > 0 ? Math.round(o.reps as number) : d.reps
-    return { sets, reps }
-  }
-  const entry = (e: unknown, from: string): QuestTargetEntry => {
-    const o = (e ?? {}) as Partial<QuestTargetEntry>
-    return { from: typeof o.from === 'string' ? o.from : from, pushups: target(o.pushups, DEFAULT_QUEST_TARGETS.pushups), pullups: target(o.pullups, DEFAULT_QUEST_TARGETS.pullups) }
-  }
-  // Older documents stored a single `questTargets`; treat it as in force since the beginning.
-  const legacy = (r as { questTargets?: unknown }).questTargets
-  const questTargetLog = Array.isArray(r.questTargetLog)
-    ? r.questTargetLog.map(e => entry(e, '0000-01-01'))
-    : legacy ? [entry(legacy, '0000-01-01')] : []
-  const a = (r.arena ?? {}) as Partial<ArenaState>
-  const arena: ArenaState = {
-    stage: Number.isFinite(a.stage) && (a.stage as number) >= 1 ? Math.floor(a.stage as number) : 1,
-    progress: Number.isFinite(a.progress) && (a.progress as number) >= 0 ? Math.floor(a.progress as number) : 0,
-    fights: Number.isFinite(a.fights) && (a.fights as number) >= 0 ? Math.floor(a.fights as number) : 0,
-    maxStage: Number.isFinite(a.maxStage) && (a.maxStage as number) >= 1 ? Math.floor(a.maxStage as number) : 1,
-    claims: arr<ArenaClaim>(a.claims),
-  }
-  return {
-    v: 1,
-    items: arr<GearItem>(r.items),
-    equipLog: arr<EquipEvent>(r.equipLog),
-    opened: r.opened && typeof r.opened === 'object' ? r.opened : {},
-    purchases: arr<Purchase>(r.purchases),
-    sales: arr<Sale>(r.sales),
-    tokenUses: arr<TokenUse>(r.tokenUses),
-    shop: r.shop && typeof r.shop === 'object' ? { date: String(r.shop.date), rerolls: Number(r.shop.rerolls) || 0, bought: arr<number>(r.shop.bought) } : null,
-    questTargetLog,
-    arena,
-  }
-}
-
 // ---- Engine input (normalized by the data layer from Supabase rows) ----
 
 export interface GameSession {

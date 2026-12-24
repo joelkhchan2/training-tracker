@@ -12,7 +12,9 @@ export function liftKey(name: string): LiftKey | null {
   if (/\bsquat\b/.test(n) && !/(split|goblet|machine|hack|smith|jump|pistol|bulgarian|sissy|wall|air|front|overhead|box|zercher|belt|press)/.test(n)) return 'squat'
   if (/bench press/.test(n) && !/(dumbbell|incline|decline|machine|close|smith|floor|db\b)/.test(n)) return 'bench'
   if (/deadlift/.test(n) && !/(romanian|rdl|stiff|single|trap|hex|dumbbell|kettlebell|machine)/.test(n)) return 'deadlift'
-  if (/(overhead|military|shoulder) press|^ohp$/.test(n) && !/(dumbbell|machine|seated|landmine|behind|arnold)/.test(n)) return 'ohp'
+  // Conservative: a bare "Shoulder Press" is often dumbbells or a machine, so only clearly barbell
+  // overhead pressing counts toward the barbell OHP standard.
+  if (/^(barbell |standing )?(overhead|military) press$|^ohp$|^barbell (standing )?shoulder press$/.test(n)) return 'ohp'
   return null
 }
 

@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ACHIEVEMENTS } from './achievements'
+import { diffState, eventsForAction, foldEvents, type GameEvent } from './events'
 import { applyGameAction } from './actions'
-import { ARENA, monsterFor, runArena, simulateFight, heroCombat, energyBalance } from './arena'
+import { ARENA, monsterFor, runArena, simulateFight, heroCombat, energyBalance, zoneFor } from './arena'
+import { bodyweightKey, cardioClass, holdKey, liftKey } from './classify'
+import { hashString } from './rng'
 import { computeGame } from './engine'
 import { xpToNext } from './levels'
 import { seededRng } from './rng'
 import { RULESETS, RULESET_V1, rulesFor } from './rules'
-import { coerceGameState, emptyGameState, questTargetsFor, type GameInput, type GameSet } from './types'
+import { emptyGameState, questTargetsFor, type GameInput, type GameSet } from './types'
 
 // ---------------------------------------------------------------- rich fixture
 
@@ -93,6 +96,21 @@ describe('engine invariants', () => {
     const shipped: string[] = JSON.parse(readFileSync(join(__dirname, 'achievementKeys.fixture.json'), 'utf8'))
     const keys = new Set(ACHIEVEMENTS.map(a => a.key))
     expect(shipped.filter(k => !keys.has(k))).toEqual([])
+  })
+
+  it('any achievement added after the first release declares `since` (so additions never rewrite past rewards)', () => {
+    const shipped = new Set<string>(JSON.parse(readFileSync(join(__dirname, 'achievementKeys.fixture.json'), 'utf8')))
+    expect(ACHIEVEMENTS.filter(a => !shipped.has(a.key) && !a.since).map(a => a.key)).toEqual([])
+  })
+
+  it('an achievement with `since` unlocks on that date even if the criteria were met earlier', () => {
+    const def = ACHIEVEMENTS.find(a => a.key === 'sessions.total:1')!
+    const original = def.since
+    ;(def as { since?: string }).since = '2028-03-01'
+    try {
+      const a = computeGame(richInput()).achievements.find(x => x.def.key === 'sessions.total:1')
+      expect(a?.unlockedAt).toBe('2028-03-01T00:00:00.000Z')
+    } finally { (def as { since?: string }).since = original }
   })
 
   it('balances fold from the ledger', () => {
@@ -218,6 +236,50 @@ describe('pinned rules', () => {
   })
 })
 
+describe('pinned primitives', () => {
+  it('the RNG is pinned (changing it would change every unopened chest and shop)', () => {
+    expect([hashString(''), hashString('u:chest:level:2'), Math.floor(seededRng('u:arena:0')() * 1e9)]).toEqual([1382371643, 1925164027, 809335024])
+  })
+
+  it('classification of real exercise names is pinned (a change re-scores history, so make it deliberately)', () => {
+    const names = ['45° Leg Press', 'Ab Crunch Machine', 'Back Extension', 'Barbell Deadlift', 'Barbell Romanian Deadlift', 'Barbell Row', 'Bench Press', 'Cable Crunch', 'Chest-Supported Row', 'Chin-ups', 'Dead Hang', 'Front Lever Progression', 'Hand Plank', 'Hanging Leg Raises', 'Hexagon Deadlift', 'Incline Bench Press', 'Machine Chest Press', 'Machine Shoulder Press', 'Machine Squat Press', 'Max Hang 20mm', 'Overhead Press', 'Parallel Bar Dips', 'Pull-ups', 'Push-ups', 'Scapular Pull-ups', 'Shoulder Press', 'Squat', 'Toe to Bars']
+    const out = Object.fromEntries(names.map(n => [n, liftKey(n) ?? bodyweightKey(n) ?? holdKey(n) ?? '-']))
+    expect(out).toMatchInlineSnapshot(`
+      {
+        "45° Leg Press": "-",
+        "Ab Crunch Machine": "-",
+        "Back Extension": "-",
+        "Barbell Deadlift": "deadlift",
+        "Barbell Romanian Deadlift": "-",
+        "Barbell Row": "-",
+        "Bench Press": "bench",
+        "Cable Crunch": "-",
+        "Chest-Supported Row": "-",
+        "Chin-ups": "chinups",
+        "Dead Hang": "deadhang",
+        "Front Lever Progression": "frontlever",
+        "Hand Plank": "plank",
+        "Hanging Leg Raises": "-",
+        "Hexagon Deadlift": "-",
+        "Incline Bench Press": "-",
+        "Machine Chest Press": "-",
+        "Machine Shoulder Press": "-",
+        "Machine Squat Press": "-",
+        "Max Hang 20mm": "-",
+        "Overhead Press": "ohp",
+        "Parallel Bar Dips": "dips",
+        "Pull-ups": "pullups",
+        "Push-ups": "pushups",
+        "Scapular Pull-ups": "-",
+        "Shoulder Press": "-",
+        "Squat": "squat",
+        "Toe to Bars": "-",
+      }
+    `)
+    expect(['Running', 'Swimming', 'Rowing machine', 'Spin class', 'Hiking', 'Walk', 'Beep test', 'Yoga'].map(cardioClass)).toEqual(['run', 'swim', 'row', 'bike', 'hike', 'walk', 'run', 'other'])
+  })
+})
+
 describe('quest target history', () => {
   it('new targets apply from their date, so past days keep their result', () => {
     const base = richInput()
@@ -227,11 +289,6 @@ describe('quest target history', () => {
     expect(after.metrics['quests.completed']).toBe(before.metrics['quests.completed'])
     expect(questTargetsFor(state.questTargetLog, '2028-03-10').pushups.reps).toBe(15)
     expect(questTargetsFor(state.questTargetLog, '2028-03-11').pushups.reps).toBe(100)
-  })
-
-  it('migrates a legacy single questTargets document', () => {
-    const s = coerceGameState({ v: 1, questTargets: { pushups: { sets: 3, reps: 21 }, pullups: { sets: 3, reps: 6 } } })
-    expect(questTargetsFor(s.questTargetLog, '2026-01-01').pushups.reps).toBe(21)
   })
 
   it('auto-detects across two sessions on the same day', () => {
@@ -266,6 +323,13 @@ describe('arena', () => {
     expect(run.claim.fights).toBe(ARENA.retreatAfterLosses)
   })
 
+  it('zones never run out: stages past the last authored zone get generated zones', () => {
+    expect(zoneFor(55).name).toBe('The Summit')
+    expect(zoneFor(61).name).toBe('Ascension I')
+    expect(zoneFor(75).name).toBe('Ascension II')
+    expect(monsterFor(1000).name.length).toBeGreaterThan(0)
+  })
+
   it('a stored claim replays to the same result', () => {
     const arena = { stage: 3, progress: 2, fights: 17, maxStage: 3, claims: [] }
     const run = runArena({ userId: 'u', arena, hero, energy: 40, at: 't' })
@@ -274,10 +338,10 @@ describe('arena', () => {
   })
 
   it('energy comes only from training and banks up to the cap', () => {
-    const earn = Array.from({ length: 20 }, (_, i) => ({ at: `2026-01-${String(i + 1).padStart(2, '0')}`, amount: 10 }))
-    expect(energyBalance(earn, [], 50).available).toBe(50)
-    expect(energyBalance(earn, [{ at: '2026-01-25', fights: 30, fromFight: 0, wins: 30, losses: 0, gp: 0, stageBefore: 1, stageAfter: 31, progressAfter: 0, bosses: [] }], 50).available).toBe(20)
-    expect(energyBalance([], [], 50).available).toBe(0)
+    const earn = Array.from({ length: 20 }, (_, i) => ({ at: `2026-01-${String(i + 1).padStart(2, '0')}`, amount: 10, cap: 50 }))
+    expect(energyBalance(earn, []).available).toBe(50)
+    expect(energyBalance(earn, [{ at: '2026-01-25', fights: 30, fromFight: 0, wins: 30, losses: 0, gp: 0, stageBefore: 1, stageAfter: 31, progressAfter: 0, bosses: [] }]).available).toBe(20)
+    expect(energyBalance([], []).available).toBe(0)
   })
 
   it('arenaFight spends energy, stores the result and awards boss chests', () => {
@@ -291,5 +355,49 @@ describe('arena', () => {
     expect(state.arena.fights).toBeGreaterThan(0)
     expect(after.arena.energy).toBe(energy - state.arena.claims[0].fights)
     for (const b of state.arena.claims[0].bosses) expect(after.chests.some(c => c.key === `arena:boss:${b}`)).toBe(true)
+  })
+})
+
+describe('event log', () => {
+  it('folding the logged deltas reproduces the reducer state for every kind of action', () => {
+    const inp = richInput()
+    let state = emptyGameState()
+    let events: GameEvent[] = []
+    let clock = Date.UTC(2028, 2, 12, 12)
+    const step = (action: Parameters<typeof applyGameAction>[1]) => {
+      const now = new Date(clock += 1000).toISOString()
+      const snapshot = computeGame({ ...inp, state, now })
+      const next = applyGameAction(state, action, { userId: 'u', now, today: inp.today, snapshot })
+      events = [...events, ...eventsForAction(diffState(state, next), now, `b${events.length}`)]
+      state = next
+      expect(foldEvents(events)).toEqual(state)
+    }
+    const chests = computeGame({ ...inp, state }).unopenedChests
+    step({ type: 'openChest', chestKey: chests[0].key })
+    step({ type: 'openChest', chestKey: chests[1].key })
+    step({ type: 'equip', itemId: state.items[0].id })
+    step({ type: 'equip', itemId: state.items[1].id })
+    step({ type: 'enchant', itemId: state.items[0].id })
+    step({ type: 'reforge', itemId: state.items[1].id })
+    step({ type: 'buyConsumable', kind: 'reroll_token' })
+    step({ type: 'rerollShop', payWith: 'gp' })
+    step({ type: 'buyGear', index: 0 })
+    step({ type: 'setQuestTargets', pushups: { sets: 3, reps: 21 }, pullups: { sets: 3, reps: 6 } })
+    step({ type: 'setQuestTargets', pushups: { sets: 3, reps: 22 }, pullups: { sets: 3, reps: 6 } })
+    step({ type: 'arenaFight' })
+    step({ type: 'sell', itemId: state.items[0].id })
+    step({ type: 'openChest', chestKey: chests[2].key })
+    step({ type: 'sellMany', maxRarity: 'legendary' })
+    step({ type: 'unequip', slot: Object.keys(computeGame({ ...inp, state }).equipped)[0] as 'head' })
+  })
+
+  it('chest opens get deterministic ids so a second device collides instead of double-opening', () => {
+    const evs = eventsForAction([{ t: 'opened', key: 'level:2', opened: {} as never }, { t: 'purchase', p: { at: 'a', kind: 'chest', cost: 1 } }], 'a', 'batch')
+    expect(evs.map(e => e.id)).toEqual(['open:level:2', 'batch:001'])
+  })
+
+  it('skips malformed rows instead of throwing', () => {
+    const bad = [{ id: '1', at: 'a', delta: null }, { id: '2', at: 'b', delta: { t: 'nope' } }] as unknown as GameEvent[]
+    expect(foldEvents(bad)).toEqual(emptyGameState())
   })
 })

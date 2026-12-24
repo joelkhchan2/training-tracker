@@ -45,10 +45,27 @@ export const ZONES = [
   { from: 51, name: 'The Summit', monsters: ['Summit Sentinel', 'Cloud Lich', 'Altitude Hydra'], boss: 'The Final Rep' },
 ] as const
 
-export function zoneFor(stage: number): (typeof ZONES)[number] {
-  let z: (typeof ZONES)[number] = ZONES[0]
+export interface Zone { from: number; name: string; monsters: readonly string[]; boss: string }
+
+/** Zone for a stage. Past the last authored zone, zones are generated ("Ascension I, II, ...")
+ *  so stages never run out and no content update is needed. */
+export function zoneFor(stage: number): Zone {
+  const last = ZONES[ZONES.length - 1]
+  const lastEnd = last.from + ARENA.bossEvery
+  if (stage >= lastEnd) {
+    const n = Math.floor((stage - lastEnd) / ARENA.bossEvery) + 1
+    return { from: lastEnd + (n - 1) * ARENA.bossEvery, name: `Ascension ${roman(n)}`, monsters: last.monsters, boss: `${last.boss} (Ascension ${roman(n)})` }
+  }
+  let z: Zone = ZONES[0]
   for (const x of ZONES) if (stage >= x.from) z = x
   return z
+}
+
+function roman(n: number): string {
+  const map: [number, string][] = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
+  let out = ''
+  for (const [v, s] of map) while (n >= v) { out += s; n -= v }
+  return out
 }
 
 export function isBossStage(stage: number): boolean { return stage % ARENA.bossEvery === 0 }
@@ -155,19 +172,20 @@ export function applyArenaRun(arena: ArenaState, run: ArenaRun): ArenaState {
   }
 }
 
-export interface EnergyEvent { at: string; amount: number }
+/** Energy earned at a moment, with the bank cap of the ruleset in force then. */
+export interface EnergyEvent { at: string; amount: number; cap: number }
 
 /** Energy available at the end, folding earn events (capped bank) and claim spends in time order. */
-export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[], cap: number): { available: number; earnedTotal: number } {
+export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { available: number; earnedTotal: number } {
   const ev = [
-    ...earn.map(e => ({ at: e.at, d: e.amount, spend: false })),
-    ...claims.map(c => ({ at: c.at, d: -c.fights, spend: true })),
+    ...earn.map(e => ({ at: e.at, d: e.amount, spend: false, cap: e.cap })),
+    ...claims.map(c => ({ at: c.at, d: -c.fights, spend: true, cap: Infinity })),
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.spend) - Number(b.spend)))
   let bank = 0
   let earnedTotal = 0
   for (const e of ev) {
     if (e.spend) bank = Math.max(0, bank + e.d)
-    else { earnedTotal += e.d; bank = Math.min(cap, bank + e.d) }
+    else { earnedTotal += e.d; bank = Math.min(e.cap, bank + e.d) }
   }
   return { available: bank, earnedTotal }
 }

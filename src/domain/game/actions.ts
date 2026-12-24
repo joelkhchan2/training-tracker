@@ -4,7 +4,7 @@ import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
 import type { GameSnapshot } from './engine'
 import { UNIQUES } from './loot'
-import { type EquipSlot, type GameState, type GearItem, type QuestTarget, type Rarity } from './types'
+import { rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type Rarity } from './types'
 
 export class GameActionError extends Error {}
 
@@ -13,6 +13,8 @@ export type GameAction =
   | { type: 'equip'; itemId: string; slot?: EquipSlot }
   | { type: 'unequip'; slot: EquipSlot }
   | { type: 'sell'; itemId: string }
+  /** Sell every unequipped item at or below a rarity (inventory upkeep). */
+  | { type: 'sellMany'; maxRarity: Rarity }
   | { type: 'buyGear'; index: number }
   | { type: 'buyConsumable'; kind: 'reroll_token' | 'enchant_scroll' | 'streak_freeze' | 'chest' }
   | { type: 'rerollShop'; payWith: 'token' | 'gp' }
@@ -73,6 +75,17 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
         equipLog: log,
         items: state.items.map(i => (i.id === item.id ? { ...i, soldAt: now } : i)),
         sales: [...state.sales, { at: now, itemId: item.id, gp: sellValue(item) }],
+      }
+    }
+    case 'sellMany': {
+      const equippedIds = new Set(Object.values(snapshot.equipped).map(i => i?.id))
+      const targets = state.items.filter(i => !i.soldAt && !equippedIds.has(i.id) && rarityRank(i.rarity) <= rarityRank(action.maxRarity))
+      if (targets.length === 0) throw new GameActionError('Nothing to sell.')
+      const ids = new Set(targets.map(t => t.id))
+      return {
+        ...state,
+        items: state.items.map(i => (ids.has(i.id) ? { ...i, soldAt: now } : i)),
+        sales: [...state.sales, ...targets.map(t => ({ at: now, itemId: t.id, gp: sellValue(t) }))],
       }
     }
     case 'buyGear': {

@@ -31,7 +31,7 @@ function fixture(): GameInput {
 function setup() {
   const input = fixture()
   const snapshot = computeGame(input)
-  useGame.mockReturnValue({ data: { ...input, version: null, gameTablesMissing: false }, snapshot, isLoading: false, isError: false })
+  useGame.mockReturnValue({ data: { ...input, events: [], eventsCursor: null, gameTablesMissing: false }, snapshot, isLoading: false, isError: false })
   return snapshot
 }
 
@@ -79,7 +79,7 @@ describe('HeroPage', () => {
 
   it('explains when the game tables are missing', () => {
     const input = fixture()
-    useGame.mockReturnValue({ data: { ...input, version: null, gameTablesMissing: true }, snapshot: computeGame(input), isLoading: false, isError: false })
+    useGame.mockReturnValue({ data: { ...input, events: [], eventsCursor: null, gameTablesMissing: true }, snapshot: computeGame(input), isLoading: false, isError: false })
     render(<MemoryRouter><HeroPage /></MemoryRouter>)
     expect(screen.getByText(/not set up on the server yet/)).toBeInTheDocument()
   })

@@ -6,7 +6,7 @@ import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievem
 import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat } from './arena'
 import { bodyweightKey, cardioClass, holdKey, liftKey, type LiftKey } from './classify'
 import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
-import { levelFromXp, type LevelProgress } from './levels'
+import { levelFromXp, xpToNext, type LevelProgress } from './levels'
 import { currentEquipped, gpMultiplier, makeBonusTimeline, sumBonuses, xpMultiplier, type Bonuses, type XpCategory } from './loot'
 import { rollD20, seededRng } from './rng'
 import { rulesFor, type Ruleset } from './rules'
@@ -157,10 +157,20 @@ export function computeGame(input: GameInput): GameSnapshot {
   const max = (m: string, v: number) => { if (v > (metrics[m] ?? 0)) { metrics[m] = v; touched.add(m) } }
 
   let totalXp = 0
+  // Level tracked incrementally (levelFromXp walks from level 1, which is O(level) per call).
+  let curLevel = 1
+  let intoLevel = 0
   const xpByCategory: GameSnapshot['xpByCategory'] = { strength: 0, climbing: 0, cardio: 0, quest: 0, other: 0, achievement: 0 }
   const ledger: LedgerEntry[] = []
-  const credit = (at: string, currency: Currency, amount: number, source: string) => { if (amount) ledger.push({ at, currency, amount, source }) }
-  const balanceAt = (currency: Currency, at: string) => ledger.reduce((s, e) => (e.currency === currency && e.at <= at ? s + e.amount : s), 0)
+  const freezeEntries: LedgerEntry[] = []
+  const credit = (at: string, currency: Currency, amount: number, source: string) => {
+    if (!amount) return
+    const e = { at, currency, amount, source }
+    ledger.push(e)
+    if (currency === 'freeze') freezeEntries.push(e)
+  }
+  /** Streak freezes held at a moment (the only balance the replay needs mid-stream). */
+  const freezesAt = (at: string) => freezeEntries.reduce((s, e) => (e.at <= at ? s + e.amount : s), 0)
   const chests: ChestGrant[] = []
   const levelTimes: Record<number, string> = {}
   const feed: RewardEvent[] = []
@@ -172,13 +182,14 @@ export function computeGame(input: GameInput): GameSnapshot {
     const b = withBonus ? bonusAt(at) : null
     const xpFinal = Math.round(xp * (b && cat !== 'achievement' ? xpMultiplier(b, cat) : 1))
     const gpFinal = Math.round(gpBase * (b ? gpMultiplier(b) : 1))
-    const before = totalXp
     totalXp += xpFinal
     xpByCategory[cat] += xpFinal
     credit(at, 'gp', gpFinal, source)
     feed.push({ at, label, xp: xpFinal, gp: gpFinal, kind })
-    const lvBefore = levelFromXp(before).level
-    const lvAfter = levelFromXp(totalXp).level
+    const lvBefore = curLevel
+    intoLevel += xpFinal
+    while (intoLevel >= xpToNext(curLevel)) { intoLevel -= xpToNext(curLevel); curLevel++ }
+    const lvAfter = curLevel
     const r = rulesFor(dateOf(at))
     for (let L = lvBefore + 1; L <= lvAfter; L++) {
       levelTimes[L] = at
@@ -191,7 +202,8 @@ export function computeGame(input: GameInput): GameSnapshot {
     }
   }
 
-  const unlock = (def: AchievementDef, at: string) => {
+  const unlock = (def: AchievementDef, earliest: string) => {
+    const at = def.since && earliest < `${def.since}T00:00:00.000Z` ? `${def.since}T00:00:00.000Z` : earliest
     unlocked.set(def.key, at)
     const r = achievementReward(def, rulesFor(dateOf(at)))
     if (def.meta) {
@@ -203,7 +215,7 @@ export function computeGame(input: GameInput): GameSnapshot {
     credit(at, 'reroll', r.rerollTokens, `ach:${def.key}`)
     credit(at, 'scroll', r.enchantScrolls, `ach:${def.key}`)
     credit(at, 'freeze', r.streakFreezes, `ach:${def.key}`)
-    if (r.chestFloor) chests.push({ key: `ach:${def.key}`, label: `Feat: ${def.name}`, earnedAt: at, floor: r.chestFloor, ilvl: levelFromXp(totalXp).level })
+    if (r.chestFloor) chests.push({ key: `ach:${def.key}`, label: `Feat: ${def.name}`, earnedAt: at, floor: r.chestFloor, ilvl: curLevel })
   }
 
   const defsByMetric = groupBy(ACHIEVEMENTS.filter(d => !d.meta), d => d.metric)
@@ -235,7 +247,7 @@ export function computeGame(input: GameInput): GameSnapshot {
   for (const c of state.arena.claims) {
     credit(c.at, 'gp', c.gp, `arena:${c.fromFight}`)
     feed.push({ at: c.at, label: `Arena: ${c.wins} won, ${c.losses} lost (stage ${c.stageBefore} to ${c.stageAfter})`, xp: 0, gp: c.gp, kind: 'arena' })
-    for (const b of c.bosses) chests.push({ key: `arena:boss:${b}`, label: `Arena boss chest (stage ${b})`, earnedAt: c.at, floor: b % 50 === 0 ? 'epic' : 'rare', ilvl: levelFromXp(totalXp).level })
+    for (const b of c.bosses) chests.push({ key: `arena:boss:${b}`, label: `Arena boss chest (stage ${b})`, earnedAt: c.at, floor: b % 50 === 0 ? 'epic' : 'rare', ilvl: curLevel })
   }
 
   // weekly tracking
@@ -256,7 +268,7 @@ export function computeGame(input: GameInput): GameSnapshot {
     const r = rulesFor(week)
     award(at, r.xp.weeklyQuest, r.gp.weeklyQuest, 'quest', `Weekly: ${weeklyQuestLabel(key, r)}`, 'weekly', `weekly:${week}:${key}`)
     if (done.size === WEEKLY_QUEST_KEYS.length) {
-      chests.push({ key: `weekly:${week}`, label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: levelFromXp(totalXp).level })
+      chests.push({ key: `weekly:${week}`, label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
     }
   }
 
@@ -318,7 +330,7 @@ export function computeGame(input: GameInput): GameSnapshot {
       dayDone.set(ev.date, done)
       add('quests.completed', 1)
       award(ev.at, r.xp.quest, r.gp.quest, 'quest', `Daily: ${DAILY_QUEST_LABELS[ev.key]}`, 'quest', `quest:${ev.id}`)
-      energyEarn.push({ at: ev.at, amount: r.energy.perQuest })
+      energyEarn.push({ at: ev.at, amount: r.energy.perQuest, cap: r.energy.cap })
       if (ev.key === 'steps10k') {
         add('steps.days10k', 1)
         if (ev.date >= recentFrom) recentStepDays++
@@ -354,7 +366,7 @@ export function computeGame(input: GameInput): GameSnapshot {
     add(`sessions.${disc}`, 1)
     const isHome = s.sessionType === HOME_WORKOUT_SESSION_TYPE
     if (isHome) add('sessions.home', 1)
-    energyEarn.push({ at, amount: r.energy.perSession })
+    energyEarn.push({ at, amount: r.energy.perSession, cap: r.energy.cap })
     const md = s.date.slice(5)
     if (md === '12-25') add('special.christmas', 1)
     if (md === '01-01') add('special.newyear', 1)
@@ -494,7 +506,7 @@ export function computeGame(input: GameInput): GameSnapshot {
       else {
         const missed = weeksBetween(lastHitWeek, week) - 1
         if (missed <= 0) weekStreak += 1
-        else if (balanceAt('freeze', at) >= missed) { credit(at, 'freeze', -missed, `streak:${week}`); weekStreak += 1 }
+        else if (freezesAt(at) >= missed) { credit(at, 'freeze', -missed, `streak:${week}`); weekStreak += 1 }
         else weekStreak = 1
       }
       lastHitWeek = week
@@ -515,7 +527,7 @@ export function computeGame(input: GameInput): GameSnapshot {
 
   // ---- shop chests
   state.purchases.forEach((p, i) => {
-    if (p.kind === 'chest') chests.push({ key: p.ref ?? `shop:chest:${i}`, label: 'Shop chest', earnedAt: p.at, floor: null, ilvl: levelFromXp(totalXp).level })
+    if (p.kind === 'chest') chests.push({ key: p.ref ?? `shop:chest:${i}`, label: 'Shop chest', earnedAt: p.at, floor: null, ilvl: curLevel })
   })
 
   // ---- current week / streak
@@ -549,10 +561,11 @@ export function computeGame(input: GameInput): GameSnapshot {
 
   const level = levelFromXp(totalXp)
   const gpEarned = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 ? s + e.amount : s), 0)
+  const gpEarnedOutsideAchievements = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:') ? s + e.amount : s), 0)
   const achievements: AchievementStatus[] = ACHIEVEMENTS.map(def => ({
     def,
     unlockedAt: unlocked.get(def.key) ?? null,
-    value: def.meta ? metaValue(def, timelines) : metrics[def.metric] ?? 0,
+    value: def.meta ? metaValue(def, timelines, gpEarnedOutsideAchievements) : metrics[def.metric] ?? 0,
   }))
 
   const equipped = currentEquipped(state.equipLog, state.items, now)
@@ -561,7 +574,7 @@ export function computeGame(input: GameInput): GameSnapshot {
   const openedKeys = new Set(Object.keys(state.opened))
   const stats = computeStats({ metrics, recentCardioMinutes, recentStepDays, weeklyStreak: current })
   const gs = gearScore(equippedItems)
-  const energy = energyBalance(energyEarn, state.arena.claims, nowRules.energy.cap)
+  const energy = energyBalance(energyEarn, state.arena.claims)
 
   return {
     rules: nowRules,
@@ -632,10 +645,11 @@ export function metaTimelines(input: GameInput, levelTimes: Record<number, strin
   // level: index n-1 holds the time level n was reached (level 1 = start).
   const maxLevel = Math.max(1, ...Object.keys(levelTimes).map(Number))
   for (let L = 1; L <= maxLevel; L++) tl.level.push(L === 1 ? '0000-01-01T00:00:00.000Z' : levelTimes[L])
-  // gp.earned: one entry per GP threshold is impractical; store cumulative crossings lazily.
+  // gp.earned: GP earned outside achievements; one timeline slot per catalog threshold.
   const earned = ledger.filter(e => e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:')).sort((a, b) => cmp(a.at, b.at))
-  let sum = 0
-  for (const e of earned) { const before = sum; sum += e.amount; for (let v = before + 1; v <= sum && v <= 100_000; v++) if (v % 100 === 0) tl['gp.earned'].push(e.at) }
+  const gpThresholds = ACHIEVEMENTS.filter(d => d.metric === 'gp.earned').map(d => d.threshold).sort((a, b) => a - b)
+  let sum = 0, ti = 0
+  for (const e of earned) { sum += e.amount; while (ti < gpThresholds.length && sum >= gpThresholds[ti]) { tl['gp.earned'][ti] = e.at; ti++ } }
   // arena.maxStage: index n-1 = time stage n was first reached; arena.wins: per 10 wins.
   tl['arena.maxStage'].push('0000-01-01T00:00:00.000Z')
   let best = 1, wins = 0
@@ -653,14 +667,15 @@ export function metaTimelines(input: GameInput, levelTimes: Record<number, strin
   return tl
 }
 
-/** gp.earned thresholds are counted in units of 100 GP on its timeline. */
+/** Index into a meta timeline for an achievement: gp.earned has one slot per catalog threshold;
+ *  every other timeline has one slot per unit. */
 export function metaThresholdIndex(def: AchievementDef): number {
-  return def.metric === 'gp.earned' ? def.threshold / 100 : def.threshold
+  if (def.metric !== 'gp.earned') return def.threshold
+  return ACHIEVEMENTS.filter(d => d.metric === 'gp.earned').map(d => d.threshold).sort((a, b) => a - b).indexOf(def.threshold) + 1
 }
 
-function metaValue(def: AchievementDef, tl: Record<string, string[]>): number {
-  const n = tl[def.metric]?.length ?? 0
-  return def.metric === 'gp.earned' ? n * 100 : n
+function metaValue(def: AchievementDef, tl: Record<string, string[]>, gpEarned: number): number {
+  return def.metric === 'gp.earned' ? gpEarned : tl[def.metric]?.length ?? 0
 }
 
 function groupBy<T>(xs: readonly T[], k: (x: T) => string): Map<string, T[]> {
