@@ -113,6 +113,9 @@ export interface GameState {
   questTargetLog: QuestTargetEntry[]
   arena: ArenaState
   wagers: Wager[]
+  /** Local date the current game started ("New game"), or null for a game that counts all
+   *  history. Everything before it earns nothing; inventory, chests and the arena reset. */
+  gameStart: string | null
 }
 
 export interface ResolvedTargets { pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number }
@@ -123,7 +126,7 @@ export const DEFAULT_QUEST_TARGETS: ResolvedTargets = {
 }
 
 export function emptyGameState(): GameState {
-  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena(), wagers: [] }
+  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena(), wagers: [], gameStart: null }
 }
 
 /** Targets in force on a local date: the latest entry with from <= date, else the defaults. */

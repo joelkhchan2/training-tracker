@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
 import { RARITIES, rarityRank, sellValue, slotsForItem, type ChestGrant, type EquipSlot, type GameAction, type GameSnapshot, type GearItem, type GearSlot, type Rarity } from '../../domain/game'
-import { ItemCard } from './GameBits'
-import { SLOT_LABEL, TAP_GUARD_MS, rarityLabel, RARITY_TEXT, formatDate } from './gameUi'
+import { ConfirmRow, ItemCard } from './GameBits'
+import { SLOT_LABEL, rarityLabel, RARITY_TEXT, formatDate } from './gameUi'
 
 const PAGE = 20
 const CHEST_PAGE = 10
@@ -18,19 +18,6 @@ export interface BagTabProps {
 }
 
 type SlotFilter = 'all' | GearSlot
-
-/** A confirm step rendered BELOW the trigger (never in its place), armed only after a short delay,
- *  so a double tap on the first button cannot confirm. */
-function ConfirmRow({ label, onConfirm, onCancel, busy }: { label: string; onConfirm: () => void; onCancel: () => void; busy: boolean }) {
-  const [armed, setArmed] = useState(false)
-  useEffect(() => { const t = setTimeout(() => setArmed(true), TAP_GUARD_MS); return () => clearTimeout(t) }, [])
-  return (
-    <div className="flex w-full flex-wrap items-center justify-end gap-2 rounded-xl border border-danger/50 p-2" role="group" aria-label="Confirm">
-      <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
-      <Button size="sm" variant="danger" disabled={busy || !armed} onClick={onConfirm}>{label}</Button>
-    </div>
-  )
-}
 
 export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabProps) {
   const [slot, setSlot] = useState<SlotFilter>('all')

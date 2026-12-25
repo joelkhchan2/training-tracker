@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '../../components/ui/Button'
 import { cn } from '../../lib/cn'
 import { itemAffixes, type GearItem, type Rarity } from '../../domain/game'
-import { RARITY_BORDER, RARITY_TEXT, SLOT_LABEL, formatAffix, rarityLabel } from './gameUi'
+import { RARITY_BORDER, RARITY_TEXT, SLOT_LABEL, TAP_GUARD_MS, formatAffix, rarityLabel } from './gameUi'
 
 export function ProgressBar({ fraction, className, barClassName, label }: { fraction: number; className?: string; barClassName?: string; label?: string }) {
   const pct = Math.max(0, Math.min(100, fraction * 100))
@@ -44,6 +45,19 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
       <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
       <p className="text-xl font-bold text-text">{value}</p>
       {sub ? <p className="text-xs text-muted">{sub}</p> : null}
+    </div>
+  )
+}
+
+/** A confirm step rendered BELOW the trigger (never in its place), armed only after a short delay,
+ *  so a double tap on the first button cannot confirm. */
+export function ConfirmRow({ label, onConfirm, onCancel, busy }: { label: string; onConfirm: () => void; onCancel: () => void; busy: boolean }) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setArmed(true), TAP_GUARD_MS); return () => clearTimeout(t) }, [])
+  return (
+    <div className="flex w-full flex-wrap items-center justify-end gap-2 rounded-xl border border-danger/50 p-2" role="group" aria-label="Confirm">
+      <Button size="sm" variant="secondary" onClick={onCancel}>Cancel</Button>
+      <Button size="sm" variant="danger" disabled={busy || !armed} onClick={onConfirm}>{label}</Button>
     </div>
   )
 }

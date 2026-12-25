@@ -18,6 +18,8 @@ export type GameDelta =
   | { t: 'targets'; entry: QuestTargetEntry }
   | { t: 'arena'; claim: ArenaClaim }
   | { t: 'wager'; wager: Wager }
+  /** Starts a new game from a local date: earlier game state is left behind (settings stay). */
+  | { t: 'newGame'; start: string }
 
 export interface GameEvent { id: string; at: string; delta: GameDelta }
 
@@ -134,6 +136,7 @@ export function cleanDelta(d: unknown): GameDelta | null {
       const bosses = Array.isArray(c.bosses) ? c.bosses.filter(b => num(b, 1) != null) as number[] : []
       return { t: 'arena', claim: { at: c.at, fights: fights!, fromFight: fromFight!, wins: wins!, losses: losses!, gp: gp!, stageBefore: stageBefore!, stageAfter: stageAfter!, progressAfter: progressAfter!, bosses, hero: isObj(c.hero) ? c.hero as ArenaClaim['hero'] : undefined } }
     }
+    case 'newGame': return isStr(d.start) && /^\d{4}-\d{2}-\d{2}$/.test(d.start) ? { t: 'newGame', start: d.start } : null
     case 'wager': {
       const w = d.wager
       const stake = isObj(w) ? num(w.stake, 1, 1e5) : null
@@ -155,9 +158,13 @@ export function foldEvents(events: readonly GameEvent[]): GameState {
   const s = emptyGameState()
   const items = new Map<string, GearItem>()
   const sorted = [...events].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-  for (const e of sorted) {
+  // A "New game" leaves everything before it behind, except settings (goal targets).
+  let startIdx = -1
+  sorted.forEach((e, i) => { const d = cleanDelta((e as { delta?: unknown }).delta); if (d?.t === 'newGame') { startIdx = i; s.gameStart = d.start } })
+  for (const [i, e] of sorted.entries()) {
     const d = cleanDelta((e as { delta?: unknown }).delta)
-    if (!d) continue
+    if (!d || d.t === 'newGame') continue
+    if (i < startIdx && d.t !== 'targets') continue
     switch (d.t) {
       case 'item': {
         const prev = items.get(d.item.id)
@@ -208,6 +215,7 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
   for (const entry of after.questTargetLog) if (!prevTargets.has(JSON.stringify(entry))) out.push({ t: 'targets', entry })
   for (const claim of after.arena.claims.slice(before.arena.claims.length)) out.push({ t: 'arena', claim })
   for (const wager of after.wagers.slice(before.wagers.length)) out.push({ t: 'wager', wager })
+  if (after.gameStart && after.gameStart !== before.gameStart) out.push({ t: 'newGame', start: after.gameStart })
   return out
 }
 
@@ -217,7 +225,7 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
  *  of the same batch is rejected as a duplicate instead of applied twice. */
 export function eventsForAction(deltas: GameDelta[], at: string, batchId: string): GameEvent[] {
   return deltas.map((delta, i) => ({
-    id: delta.t === 'opened' ? `open:${delta.key}` : delta.t === 'wager' ? `wager:${delta.wager.week}` : `${batchId}:${String(i).padStart(3, '0')}`,
+    id: delta.t === 'opened' ? `open:${delta.key}` : delta.t === 'wager' ? `wager:${delta.wager.week}:${delta.wager.date}` : `${batchId}:${String(i).padStart(3, '0')}`,
     at,
     delta,
   }))

@@ -103,7 +103,7 @@ function HeroContent() {
               Your balance is below zero because training history that earned it was edited or deleted after it was spent. New rewards pay it back first.
             </Card>
           ) : null}
-          {tab === 'character' ? <CharacterTab snapshot={snapshot} onGoToBag={() => setTab('bag')} /> : null}
+          {tab === 'character' ? <CharacterTab snapshot={snapshot} busy={busy || !!data.gameTablesMissing} onGoToBag={() => setTab('bag')} onNewGame={() => run({ type: 'startNewGame' })} /> : null}
           {tab === 'quests' ? (
             <QuestsTab snapshot={snapshot} questTargets={questTargetsFor(data.state.questTargetLog, todayLocal())} busy={busy || !!data.gameTablesMissing}
               onToggle={(key, done) => { setError(null); toggle.mutate({ key, done }, { onError: e => setError(errorMessage(e)) }) }}
