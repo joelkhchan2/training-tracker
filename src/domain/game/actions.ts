@@ -27,7 +27,8 @@ export type GameAction =
   | { type: 'setQuestTargets'; pushups?: QuestTarget; pullups?: QuestTarget; weeklySessions?: number; steps?: number }
   /** Stake GP on hitting this week's session goal (before it is hit). */
   | { type: 'placeWager'; stake: number }
-  | { type: 'arenaFight' }
+  /** Fight up to `count` times (default: all energy). */
+  | { type: 'arenaFight'; count?: number }
   /** Start over at level 1 from today. History keeps setting ability scores and PR baselines. */
   | { type: 'startNewGame' }
 
@@ -195,7 +196,8 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'arenaFight': {
       if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')
-      const run = runArena({ userId, arena: state.arena, hero: snapshot.arena.hero, energy: snapshot.arena.energy, at: now })
+      const count = action.count === undefined ? snapshot.arena.energy : clamp(Math.floor(action.count), 1, snapshot.arena.energy)
+      const run = runArena({ userId, arena: state.arena, hero: snapshot.arena.hero, energy: count, at: now })
       return { ...state, arena: applyArenaRun(state.arena, run) }
     }
   }

@@ -16,10 +16,12 @@ export const ARENA = {
   bossEvery: 10,
   /** Monster stats grow roughly quadratically (not exponentially), so every real stat point or
    *  level keeps buying a few more stages instead of hitting a wall that only grows. */
-  monsterHp: 30,
-  monsterHpPerStage: 12,
-  monsterAtk: 4,
-  monsterAtkPerStage: 0.9,
+  /** Tuned so a normal fight lasts about 3 blows, a boss 6 to 9, and the hero takes real damage
+   *  (fights are tense, bosses are the gates). Past claims keep their stored results. */
+  monsterHp: 90,
+  monsterHpPerStage: 13,
+  monsterAtk: 9,
+  monsterAtkPerStage: 1.1,
   /** Extra steepening per stage (1% per stage). */
   curve: 0.01,
   bossHp: 1.3,
@@ -34,6 +36,8 @@ export const ARENA = {
   retreatAfterLosses: 3,
   winGpBase: 2,
   winGpPerFiveStages: 1,
+  /** First time a stage is cleared: a one-off GP reward (base + stage). */
+  firstClearGpBase: 5,
 } as const
 
 export const ZONES = [
@@ -103,27 +107,44 @@ export function heroCombat(p: { str: number; dex: number; con: number; level: nu
   }
 }
 
-export interface FightResult { win: boolean; rounds: number; heroHpLeft: number; crits: number }
+/** One blow in a fight, for playback. HP values are what is left after the blow (rounded). */
+export interface FightTurn { by: 'hero' | 'monster'; dmg: number; crit: boolean; miss: boolean; heroHp: number; monsterHp: number }
+export interface FightResult { win: boolean; rounds: number; heroHpLeft: number; crits: number; turns: FightTurn[] }
 
 const vary = (rng: Rng) => 1 - ARENA.variance + rng() * 2 * ARENA.variance
 
-/** One deterministic fight. Hero strikes first each round. */
+/** One deterministic fight. Hero strikes first each round. The turn list is a record of the same
+ *  random draws, so playback shows exactly the fight that was resolved. */
 export function simulateFight(hero: HeroCombat, m: Monster, rng: Rng): FightResult {
   let hhp = hero.hp
   let mhp = m.hp
   let crits = 0
+  const turns: FightTurn[] = []
+  const hp = (x: number) => Math.max(0, Math.round(x))
   for (let round = 1; round <= ARENA.maxRounds; round++) {
     const crit = rng() < hero.crit
     if (crit) crits++
-    mhp -= hero.atk * vary(rng) * (crit ? ARENA.critMultiplier : 1)
-    if (mhp <= 0) return { win: true, rounds: round, heroHpLeft: Math.max(0, Math.round(hhp)), crits }
-    if (rng() >= hero.dodge) hhp -= m.atk * vary(rng)
-    if (hhp <= 0) return { win: false, rounds: round, heroHpLeft: 0, crits }
+    const dmg = hero.atk * vary(rng) * (crit ? ARENA.critMultiplier : 1)
+    mhp -= dmg
+    turns.push({ by: 'hero', dmg: Math.max(1, Math.round(dmg)), crit, miss: false, heroHp: hp(hhp), monsterHp: hp(mhp) })
+    if (mhp <= 0) return { win: true, rounds: round, heroHpLeft: hp(hhp), crits, turns }
+    if (rng() >= hero.dodge) {
+      const md = m.atk * vary(rng)
+      hhp -= md
+      turns.push({ by: 'monster', dmg: Math.max(1, Math.round(md)), crit: false, miss: false, heroHp: hp(hhp), monsterHp: hp(mhp) })
+    } else turns.push({ by: 'monster', dmg: 0, crit: false, miss: true, heroHp: hp(hhp), monsterHp: hp(mhp) })
+    if (hhp <= 0) return { win: false, rounds: round, heroHpLeft: 0, crits, turns }
   }
-  return { win: false, rounds: ARENA.maxRounds, heroHpLeft: Math.max(0, Math.round(hhp)), crits }
+  return { win: false, rounds: ARENA.maxRounds, heroHpLeft: hp(hhp), crits, turns }
 }
 
-export interface ArenaRun { claim: ArenaClaim; log: { fight: number; stage: number; monster: string; win: boolean; rounds: number }[] }
+export interface ArenaFightLog {
+  fight: number; stage: number; monster: string; boss: boolean; monsterHp: number; win: boolean; rounds: number
+  turns: FightTurn[]
+  /** Wins at this stage after the fight, and whether it cleared the stage. */
+  progressAfter: number; cleared: boolean; firstClear: boolean; gp: number
+}
+export interface ArenaRun { claim: ArenaClaim; log: ArenaFightLog[] }
 
 /** Resolves up to `energy` fights from the arena's current position. Pure and deterministic. */
 export function runArena(opts: { userId: string; arena: ArenaState; hero: HeroCombat; energy: number; at: string }): ArenaRun {
@@ -132,6 +153,7 @@ export function runArena(opts: { userId: string; arena: ArenaState; hero: HeroCo
   let progress = arena.progress
   let fight = arena.fights
   let wins = 0, losses = 0, gp = 0, lossStreak = 0
+  let best = Math.max(arena.maxStage, arena.stage)
   const bosses: number[] = []
   const cleared = new Set(arena.claims.flatMap(c => c.bosses))
   const log: ArenaRun['log'] = []
@@ -140,17 +162,23 @@ export function runArena(opts: { userId: string; arena: ArenaState; hero: HeroCo
     const m = monsterFor(stage)
     const r = simulateFight(hero, m, seededRng(`${userId}:arena:${fight}`))
     fight++
-    log.push({ fight, stage, monster: m.name, win: r.win, rounds: r.rounds })
+    const entry: ArenaFightLog = { fight, stage, monster: m.name, boss: m.boss, monsterHp: m.hp, win: r.win, rounds: r.rounds, turns: r.turns, progressAfter: progress, cleared: false, firstClear: false, gp: 0 }
+    log.push(entry)
     if (r.win) {
       wins++
       lossStreak = 0
-      gp += ARENA.winGpBase + Math.floor(stage / 5) * ARENA.winGpPerFiveStages
+      let won = ARENA.winGpBase + Math.floor(stage / 5) * ARENA.winGpPerFiveStages
       progress++
+      entry.progressAfter = progress
       if (progress >= (m.boss ? 1 : ARENA.winsPerStage)) {
         if (m.boss && !cleared.has(stage)) { bosses.push(stage); cleared.add(stage) }
+        entry.cleared = true
+        if (stage + 1 > best) { entry.firstClear = true; won += ARENA.firstClearGpBase + stage; best = stage + 1 }
         stage++
         progress = 0
       }
+      entry.gp = won
+      gp += won
     } else {
       losses++
       lossStreak++
@@ -192,4 +220,47 @@ export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { avai
     else { earnedTotal += e.d; bank = Math.min(e.cap, bank + e.d) }
   }
   return { available: Math.max(0, bank), earnedTotal, debt: Math.max(0, -bank) }
+}
+
+/** The next boss stage at or after `stage`. */
+export function nextBossStage(stage: number): number { return Math.ceil(Math.max(1, stage) / ARENA.bossEvery) * ARENA.bossEvery }
+
+/** Chance (0..1) that this hero beats this monster, from a fixed set of seeded simulations, so the
+ *  number is stable and two heroes are compared on the same dice (a stat gain always shows). */
+export function winChance(hero: HeroCombat, m: Monster, sims = 200): number {
+  let w = 0
+  for (let i = 0; i < sims; i++) if (simulateFight(hero, m, seededRng(`odds:${m.stage}:${i}`)).win) w++
+  return w / sims
+}
+
+export interface HeroParams { str: number; dex: number; con: number; level: number; gear: number }
+
+/** What would move the odds against a monster: one more point of each real stat, five more
+ *  levels, and a better piece of gear. Deterministic (same seeds as winChance). */
+export function upgradeOdds(p: HeroParams, m: Monster): { key: string; label: string; chance: number }[] {
+  const at = (q: Partial<HeroParams>) => winChance(heroCombat({ ...p, ...q }), m)
+  return [
+    { key: 'str', label: '+1 STR (stronger lifts)', chance: at({ str: p.str + 1 }) },
+    { key: 'con', label: '+1 CON (cardio, steps, streak)', chance: at({ con: p.con + 1 }) },
+    { key: 'dex', label: '+1 DEX (a harder send)', chance: at({ dex: p.dex + 1 }) },
+    { key: 'level', label: '+5 levels', chance: at({ level: p.level + 5 }) },
+    { key: 'gear', label: '+1 rare item', chance: at({ gear: p.gear + 4 * (1 + Math.min(p.level, 50) / 50) }) },
+  ]
+}
+
+/** The hero's look by level: the outfit upgrades at milestones. */
+export const HERO_LOOKS = [
+  { from: 1, id: 'villager', name: 'Villager' },
+  { from: 5, id: 'fighter', name: 'Fighter' },
+  { from: 10, id: 'ranger', name: 'Ranger' },
+  { from: 20, id: 'knight', name: 'Knight' },
+  { from: 30, id: 'paladin', name: 'Paladin' },
+  { from: 50, id: 'wizard', name: 'Archmage' },
+] as const
+
+export function heroLook(level: number): { id: string; name: string; next: { from: number; name: string } | null } {
+  let i = 0
+  for (let k = 0; k < HERO_LOOKS.length; k++) if (level >= HERO_LOOKS[k].from) i = k
+  const n = HERO_LOOKS[i + 1]
+  return { id: HERO_LOOKS[i].id, name: HERO_LOOKS[i].name, next: n ? { from: n.from, name: n.name } : null }
 }

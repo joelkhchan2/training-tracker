@@ -102,8 +102,12 @@ describe('HeroPage', () => {
   it('fights in the arena with banked energy', () => {
     const snap = setup()
     render(<MemoryRouter initialEntries={['/hero?tab=arena']}><HeroPage /></MemoryRouter>)
-    fireEvent.click(screen.getByRole('button', { name: `Fight with ${snap.arena.energy} energy` }))
-    expect(mutate).toHaveBeenCalledWith({ type: 'arenaFight' }, expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: `Auto-battle (${snap.arena.energy})` }))
+    expect(mutate).toHaveBeenCalledWith({ type: 'arenaFight', count: undefined }, expect.anything())
+    fireEvent.click(screen.getByRole('button', { name: 'Fight once' }))
+    expect(mutate).toHaveBeenCalledWith({ type: 'arenaFight', count: 1 }, expect.anything())
+    expect(screen.getByText(/Next boss:/)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Zone map/ })).toBeInTheDocument()
   })
 
   it('explains when the game tables are missing', () => {

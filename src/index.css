@@ -126,3 +126,27 @@ body {
   --rarity-legendary: #c2410c;
   --game-enchant: #0e7490;
 }
+
+/* ---- Game animations (Hero / arena). Presentation only; outcomes are decided before playback. */
+@keyframes game-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }
+@keyframes game-lunge-r { 0%, 100% { transform: translateX(0) } 40% { transform: translateX(28px) } }
+@keyframes game-lunge-l { 0%, 100% { transform: translateX(0) } 40% { transform: translateX(-28px) } }
+@keyframes game-hit { 0%, 100% { transform: translateX(0); filter: none } 20% { transform: translateX(-5px); filter: brightness(2.2) } 50% { transform: translateX(5px) } 75% { transform: translateX(-3px) } }
+@keyframes game-shake { 0%, 100% { transform: translate(0, 0) } 25% { transform: translate(-4px, 2px) } 50% { transform: translate(4px, -2px) } 75% { transform: translate(-2px, 1px) } }
+@keyframes game-float { 0% { opacity: 0; transform: translateY(6px) scale(0.8) } 15% { opacity: 1; transform: translateY(0) scale(1.15) } 100% { opacity: 0; transform: translateY(-34px) scale(1) } }
+@keyframes game-die { 0% { opacity: 1; transform: translateY(0) rotate(0) } 100% { opacity: 0; transform: translateY(14px) rotate(-12deg) } }
+@keyframes game-pop { 0% { transform: scale(0.6); opacity: 0 } 60% { transform: scale(1.1); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes game-wobble { 0%, 100% { transform: rotate(0) } 25% { transform: rotate(-8deg) } 75% { transform: rotate(8deg) } }
+.game-bob { animation: game-bob 1.6s ease-in-out infinite }
+.game-lunge-r { animation: game-lunge-r var(--game-step, 0.5s) ease-out }
+.game-lunge-l { animation: game-lunge-l var(--game-step, 0.5s) ease-out }
+.game-hit { animation: game-hit var(--game-step, 0.5s) ease-out }
+.game-shake { animation: game-shake 0.3s linear 2 }
+.game-float { animation: game-float var(--game-float, 0.9s) ease-out forwards }
+.game-die { animation: game-die 0.6s ease-in forwards }
+.game-pop { animation: game-pop 0.35s ease-out }
+.game-wobble { animation: game-wobble 0.25s linear infinite }
+.game-pixel { image-rendering: pixelated }
+@media (prefers-reduced-motion: reduce) {
+  .game-bob, .game-lunge-r, .game-lunge-l, .game-hit, .game-shake, .game-pop, .game-wobble, .game-float { animation: none }
+}

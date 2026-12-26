@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { EQUIP_SLOTS, type GameSnapshot, type Stat as BonusStat } from '../../domain/game'
+import { EQUIP_SLOTS, heroLook, rarityRank, type GameSnapshot, type GearItem, type Stat as BonusStat } from '../../domain/game'
 import { ConfirmRow, ProgressBar, RarityName, Stat } from './GameBits'
 import { RARITY_BG, SLOT_LABEL, formatAffix, formatDate } from './gameUi'
+import { Sprite } from './Sprite'
+import { heroSprite } from './sprites'
 
 export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapshot: GameSnapshot; onGoToBag: () => void; onNewGame: () => void; busy: boolean }) {
   const [confirmNew, setConfirmNew] = useState(false)
@@ -12,9 +14,13 @@ export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapsho
   return (
     <div className="space-y-4">
       <Card className="space-y-2">
-        <div className="flex items-baseline justify-between">
-          <h2 className="text-2xl font-bold text-text">Level {level.level}</h2>
-          <span className="text-sm font-medium text-accent">{stats.className}{level.paragon ? ' · Paragon (every level now costs the same)' : ''}</span>
+        <div className="flex items-center gap-3">
+          <HeroPortrait snapshot={snapshot} />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-2xl font-bold text-text">Level {level.level}</h2>
+            <p className="text-sm font-medium text-accent">{stats.className}{level.paragon ? ' · Paragon (every level now costs the same)' : ''}</p>
+            <p className="text-xs text-muted">{heroLook(level.level).name}{heroLook(level.level).next ? ` · new look at level ${heroLook(level.level).next?.from}` : ''}</p>
+          </div>
         </div>
         <ProgressBar fraction={level.fraction} label={`Level ${level.level} progress`} />
         <p className="text-xs text-muted">
@@ -133,6 +139,18 @@ export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapsho
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirmNew(true)}>Start a new game…</Button>
         )}
       </Card>
+    </div>
+  )
+}
+
+/** The hero sprite for the current level, glowing in the colour of the best equipped rarity. */
+function HeroPortrait({ snapshot }: { snapshot: GameSnapshot }) {
+  const items = Object.values(snapshot.equipped).filter((x): x is GearItem => !!x)
+  const best = items.reduce<GearItem | null>((b, it) => (!b || rarityRank(it.rarity) > rarityRank(b.rarity) ? it : b), null)
+  const glow = best && rarityRank(best.rarity) >= 1 ? `drop-shadow(0 0 6px var(--rarity-${best.rarity}))` : undefined
+  return (
+    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl border border-border bg-bg">
+      <Sprite id={heroSprite(snapshot.level.level)} size={64} className="game-bob" style={glow ? { filter: glow } : undefined} label={`${heroLook(snapshot.level.level).name} hero`} />
     </div>
   )
 }
