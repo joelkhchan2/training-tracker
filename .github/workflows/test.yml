@@ -4,8 +4,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with: { node-version: 20, cache: npm }
       - run: npm ci
       - run: npm run lint
@@ -14,18 +14,18 @@ jobs:
     # Boots a local Supabase and enforces RLS in CI (isolation test + every-table-RLS-enabled check)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       # Pinned: "latest" makes setup-cli look the release up through the GitHub API on every run,
       # which fails when that API is rate limited ("Failed to resolve latest Supabase CLI release").
       # Bump deliberately when a newer CLI is needed.
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v2
         with: { version: 3.8.0 }
       - run: supabase start
       - name: Every public table has RLS enabled
         run: |
           N=$(psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -tAc "select count(*) from pg_class where relnamespace='public'::regnamespace and relkind='r' and not relrowsecurity;")
           test "$N" = "0" || (echo "::error::$N public table(s) missing RLS" && exit 1)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: 20, cache: npm }
       - run: npm ci
       - name: Integration tests
