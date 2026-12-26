@@ -1,9 +1,12 @@
+import { useState } from 'react'
+import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { EQUIP_SLOTS, type GameSnapshot, type Stat as BonusStat } from '../../domain/game'
-import { ProgressBar, RarityName, Stat } from './GameBits'
+import { ConfirmRow, ProgressBar, RarityName, Stat } from './GameBits'
 import { RARITY_BG, SLOT_LABEL, formatAffix, formatDate } from './gameUi'
 
-export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; onGoToBag: () => void }) {
+export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapshot: GameSnapshot; onGoToBag: () => void; onNewGame: () => void; busy: boolean }) {
+  const [confirmNew, setConfirmNew] = useState(false)
   const { level, stats } = snapshot
   const bonusList = (Object.entries(snapshot.bonuses) as [BonusStat, number][]).filter(([, v]) => v > 0)
   return (
@@ -16,8 +19,19 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
         <ProgressBar fraction={level.fraction} label={`Level ${level.level} progress`} />
         <p className="text-xs text-muted">
           {level.intoLevel.toLocaleString()} / {level.needed.toLocaleString()} XP to level {level.level + 1} · {snapshot.totalXp.toLocaleString()} XP total
+          {snapshot.gameStart ? ` · new game since ${formatDate(snapshot.gameStart)}` : ''}
         </p>
       </Card>
+
+      {snapshot.totalXp === 0 ? (
+        <Card className="space-y-1">
+          <h3 className="font-semibold text-text">Day 1</h3>
+          <p className="text-sm text-muted">
+            Your adventure starts now. Log a workout, a climb or some cardio, or finish a daily quest, to earn your first XP. Early levels come fast:
+            level 2 at 100 XP, level 3 at 300. Your first session also earns a new-game bonus.
+          </p>
+        </Card>
+      ) : null}
 
       {snapshot.nextGoals.length > 0 ? (
         <Card className="space-y-2">
@@ -105,6 +119,18 @@ export function CharacterTab({ snapshot, onGoToBag }: { snapshot: GameSnapshot; 
               </li>
             ))}
           </ul>
+        )}
+      </Card>
+      <Card className="space-y-2">
+        <h3 className="font-semibold text-text">New game</h3>
+        <p className="text-xs text-muted">
+          Start over at level 1 from today: XP, gold, gear, chests, achievements, quests, streak and the arena reset. Your training history
+          is untouched and still sets your ability scores and PR baselines; your goal settings carry over.
+        </p>
+        {confirmNew ? (
+          <ConfirmRow busy={busy} label="Start a new game" onCancel={() => setConfirmNew(false)} onConfirm={() => { setConfirmNew(false); onNewGame() }} />
+        ) : (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => setConfirmNew(true)}>Start a new game…</Button>
         )}
       </Card>
     </div>

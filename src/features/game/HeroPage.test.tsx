@@ -47,6 +47,17 @@ describe('HeroPage', () => {
     expect(screen.getByText('CON')).toBeInTheDocument()
   })
 
+  it('starts a new game only after a confirm step', async () => {
+    setup()
+    render(<MemoryRouter><HeroPage /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Start a new game…' }))
+    const confirm = screen.getByRole('button', { name: 'Start a new game' })
+    expect(confirm).toBeDisabled() // armed after a short delay so a double tap cannot confirm
+    await new Promise(r => setTimeout(r, 500))
+    fireEvent.click(confirm)
+    expect(mutate).toHaveBeenCalledWith({ type: 'startNewGame' }, expect.anything())
+  })
+
   it('toggles a daily quest from the quests tab', () => {
     setup()
     render(<MemoryRouter initialEntries={['/hero?tab=quests']}><HeroPage /></MemoryRouter>)

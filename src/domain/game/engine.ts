@@ -55,6 +55,8 @@ export interface LedgerEntry { at: string; currency: Currency; amount: number; s
 
 export interface GameSnapshot {
   rules: Ruleset
+  /** Local date the current game started, or null if it counts all history. */
+  gameStart: string | null
   totalXp: number
   level: LevelProgress
   xpByCategory: Record<XpCategory | 'achievement', number>
@@ -204,8 +206,22 @@ export function computeGame(raw: GameInput): GameSnapshot {
   // ---- running state
   const metrics: Record<string, number> = {}
   const touched = new Set<string>()
-  const add = (m: string, d: number) => { if (d) { metrics[m] = (metrics[m] ?? 0) + d; touched.add(m) } }
-  const max = (m: string, v: number) => { if (v > (metrics[m] ?? 0)) { metrics[m] = v; touched.add(m) } }
+  // New game: events before the start date earn nothing and count toward no game metric, but still
+  // feed `life` (real lifetime records: ability scores, PR baselines, grade factors).
+  const gameStart = state.gameStart ?? '0000-01-01'
+  const life: Record<string, number> = {}
+  let inGame = true
+  const add = (m: string, d: number) => {
+    if (!d) return
+    life[m] = (life[m] ?? 0) + d
+    if (inGame) { metrics[m] = (metrics[m] ?? 0) + d; touched.add(m) }
+  }
+  const max = (m: string, v: number) => {
+    if (v > (life[m] ?? 0)) life[m] = v
+    if (inGame && v > (metrics[m] ?? 0)) { metrics[m] = v; touched.add(m) }
+  }
+  /** Chest keys are namespaced per game so a new game's chests never collide with the old ones. */
+  const ck = (k: string) => (state.gameStart ? `${state.gameStart}/${k}` : k)
 
   let totalXp = 0
   // Level tracked incrementally (levelFromXp walks from level 1, which is O(level) per call).
@@ -233,6 +249,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
 
   /** XP/GP award. Gear bonuses (equipped at that moment) apply unless withBonus is false. */
   const award = (at: string, xp: number, gpBase: number, cat: XpCategory | 'achievement', label: string, kind: RewardKind, source: string, withBonus = true) => {
+    if (!inGame) return
     const b = withBonus ? bonusAt(at) : null
     const xpFinal = Math.round(xp * (b && cat !== 'achievement' ? xpMultiplier(b, cat) : 1))
     const gpFinal = Math.round(gpBase * (b ? gpMultiplier(b) : 1))
@@ -251,7 +268,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       if (L % r.levelUp.freezeEvery === 0) credit(at, 'freeze', 1, `level:${L}`)
       const lgp = r.gp.levelUpBase + L * r.gp.levelUpPerLevel
       credit(at, 'gp', lgp, `level:${L}`)
-      chests.push({ key: `level:${L}`, label: `Level ${L} chest`, earnedAt: at, floor: L % r.levelUp.rareChestEvery === 0 ? 'rare' : null, ilvl: L })
+      chests.push({ key: ck(`level:${L}`), label: `Level ${L} chest`, earnedAt: at, floor: L % r.levelUp.rareChestEvery === 0 ? 'rare' : null, ilvl: L })
       feed.push({ at, label: `Reached level ${L}`, xp: 0, gp: lgp, kind: 'level' })
     }
   }
@@ -269,7 +286,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     credit(at, 'reroll', r.rerollTokens, `ach:${def.key}`)
     credit(at, 'scroll', r.enchantScrolls, `ach:${def.key}`)
     credit(at, 'freeze', r.streakFreezes, `ach:${def.key}`)
-    if (r.chestFloor) chests.push({ key: `ach:${def.key}`, label: `Feat: ${def.name}`, earnedAt: at, floor: r.chestFloor, ilvl: curLevel })
+    if (r.chestFloor) chests.push({ key: ck(`ach:${def.key}`), label: `Feat: ${def.name}`, earnedAt: at, floor: r.chestFloor, ilvl: curLevel })
   }
 
   const defsByMetric = groupBy(ACHIEVEMENTS.filter(d => !d.meta), d => d.metric)
@@ -301,7 +318,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   for (const c of state.arena.claims) {
     credit(c.at, 'gp', c.gp, `arena:${c.fromFight}`)
     feed.push({ at: c.at, label: `Arena: ${c.wins} won, ${c.losses} lost (stage ${c.stageBefore} to ${c.stageAfter})`, xp: 0, gp: c.gp, kind: 'arena' })
-    for (const b of c.bosses) bossChests.push({ key: `arena:boss:${b}`, label: `Arena boss chest (stage ${b})`, earnedAt: c.at, floor: b % 50 === 0 ? 'epic' : 'rare', ilvl: 1 })
+    for (const b of c.bosses) bossChests.push({ key: ck(`arena:boss:${b}`), label: `Arena boss chest (stage ${b})`, earnedAt: c.at, floor: b % 50 === 0 ? 'epic' : 'rare', ilvl: 1 })
   }
 
   // ---- weekly quests, streak, wagers
@@ -326,7 +343,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     return w
   }
   const bump = (week: string, counter: WeekCounter, amount: number, at: string) => {
-    if (!amount) return
+    if (!amount || !inGame) return
     const w = weekOf(week)
     w.counters[counter] += amount
     const r = rulesFor(week)
@@ -336,7 +353,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       add('weekly.questsCompleted', 1)
       award(at, r.xp.weeklyQuest, r.gp.weeklyQuest, 'quest', `Weekly: ${q.label}`, 'weekly', `weekly:${week}:${q.key}`)
       if (w.done.size === w.assigned.length) {
-        chests.push({ key: `weekly:${week}`, label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
+        chests.push({ key: ck(`weekly:${week}`), label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
       }
     }
   }
@@ -355,6 +372,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const monthGoal = (month: string) => goalsFor(state.questTargetLog, `${month}-01`).weeklySessions * rulesFor(`${month}-01`).monthly.weeksPerMonth
   let lastSessionDate: string | null = null
   const sameDayCount = new Map<string, number>()
+  let firstInGameDone = false
   const dayDisc = new Map<string, Set<string>>()
 
   // PR baselines (history-derived: a PR is a new best after the exercise already has history)
@@ -394,6 +412,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   }
 
   for (const ev of events) {
+    inGame = (ev.type === 'seed' ? ev.pr.date : ev.type === 'session' ? ev.s.date : ev.date) >= gameStart
     if (ev.type === 'seed') {
       const pr = ev.pr
       const name = pr.exerciseName.toLowerCase()
@@ -419,6 +438,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
       continue
     }
 
+    if (ev.type === 'quest' && !inGame) {
+      if (ev.key === 'steps10k' && ev.date >= recentFrom) recentStepDays++
+      continue
+    }
     if (ev.type === 'quest') {
       const r = rulesFor(ev.date)
       const done = dayDone.get(ev.date) ?? new Set<DailyQuestKey>()
@@ -427,7 +450,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       dayDone.set(ev.date, done)
       add('quests.completed', 1)
       award(ev.at, r.xp.quest, r.gp.quest, 'quest', `Daily: ${DAILY_QUEST_LABELS[ev.key]}`, 'quest', `quest:${ev.id}`)
-      energyEarn.push({ at: ev.at, amount: r.energy.perQuest, cap: r.energy.cap })
+      if (inGame) energyEarn.push({ at: ev.at, amount: r.energy.perQuest, cap: r.energy.cap })
       if (ev.key === 'steps10k') {
         add('steps.days10k', 1)
         if (ev.date >= recentFrom) recentStepDays++
@@ -450,6 +473,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       continue
     }
 
+    if (ev.type === 'dayEnd' && !inGame) continue
     if (ev.type === 'dayEnd') {
       const wk = weekStart(ev.date)
       if (!sessionDates.has(ev.date) && weekOf(wk).counters.sessions >= 1) bump(wk, 'restDays', 1, ev.at)
@@ -470,7 +494,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     {
       const nthE = sameDayCount.get(`${s.date}|${disc}`) ?? 0
       const fE = r.xp.sameDaySessionFactors[Math.min(nthE, r.xp.sameDaySessionFactors.length - 1)]
-      if (fE > 0) energyEarn.push({ at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
+      if (fE > 0 && inGame) energyEarn.push({ at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
     }
     const md = s.date.slice(5)
     if (md === '12-25') add('special.christmas', 1)
@@ -490,7 +514,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const tri = (x: Set<string>) => ['strength', 'climbing', 'cardio'].every(d => x.has(d))
     const triBefore = tri(wk.disciplines)
     const discBefore = wk.disciplines.size
-    wk.disciplines.add(disc)
+    if (inGame) wk.disciplines.add(disc)
     if (!triBefore && tri(wk.disciplines)) add('weeks.allThree', 1)
 
     // Comeback after a lapse (a welcome, not a punishment) and fresh start on a new month.
@@ -498,7 +522,11 @@ export function computeGame(raw: GameInput): GameSnapshot {
       add('comebacks', 1)
       award(at, r.xp.comeback, 0, 'other', `Welcome back after ${daysBetween(lastSessionDate, s.date)} days`, 'bonus', `comeback:${s.id}`)
     }
-    if (!lastSessionDate || lastSessionDate.slice(0, 7) !== s.date.slice(0, 7)) {
+    if (inGame && !firstInGameDone) {
+      firstInGameDone = true
+      if (state.gameStart) award(at, r.xp.freshStart * 2, 0, 'other', 'New game: first session', 'bonus', 'fresh:new-game')
+      else award(at, r.xp.freshStart, 0, 'other', `Fresh start: first session of ${s.date.slice(0, 7)}`, 'bonus', `fresh:${s.date.slice(0, 7)}`)
+    } else if (!lastSessionDate || lastSessionDate.slice(0, 7) !== s.date.slice(0, 7)) {
       if (!lastSessionDate || s.date > lastSessionDate) award(at, r.xp.freshStart, 0, 'other', `Fresh start: first session of ${s.date.slice(0, 7)}`, 'bonus', `fresh:${s.date.slice(0, 7)}`)
     }
     if (!lastSessionDate || s.date > lastSessionDate) lastSessionDate = s.date
@@ -570,7 +598,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
       }
     } else if (disc === 'climbing') {
       const rows = climbsBySession.get(s.id) ?? []
-      const maxBefore = (metrics['climb.maxGradePlus1'] ?? 0) - 1
+      // Grade factor and grade PRs use the real lifetime max, not the new game's.
+      const maxBefore = (life['climb.maxGradePlus1'] ?? 0) - 1
       const [fAt, f1, f2, fLow] = r.xp.gradeFactors
       let raw = 0
       let sessionSends = 0
@@ -595,7 +624,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         if (maxBefore >= 0 && n >= maxBefore - 1) bump(week, 'hardClimbAttempts', att, at)
         sessionSends += c.count
         if (c.count > 0) {
-          if (maxBefore >= 0 && n > maxBefore && n + 1 > (metrics['climb.maxGradePlus1'] ?? 0)) {
+          if (maxBefore >= 0 && n > maxBefore && n + 1 > (life['climb.maxGradePlus1'] ?? 0)) {
             awardPr(week, at, s.date, r, 'climbing', `PR: first V${n} send`, `pr:${s.id}:grade`)
           }
           max('climb.maxGradePlus1', n + 1)
@@ -613,7 +642,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         const k = cardioClass(c.activity)
         classesSeen.add(k)
         if (km > 0) {
-          const prev = metrics[`${k}.longestKm`] ?? 0
+          const prev = life[`${k}.longestKm`] ?? 0
           if (prev > 0 && km > prev && k !== 'other') {
             awardPr(week, at, s.date, r, 'cardio', `PR: longest ${k} (${Math.round(km * 10) / 10} km)`, `pr:${s.id}:${k}`)
           }
@@ -635,7 +664,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
 
     // monthly challenge
     const month = s.date.slice(0, 7)
-    const countsForGoals = (sessionsPerDayCounted.get(s.date) ?? 0) < 2
+    const countsForGoals = inGame && (sessionsPerDayCounted.get(s.date) ?? 0) < 2
     const ms = (monthSessions.get(month) ?? 0) + (countsForGoals ? 1 : 0)
     monthSessions.set(month, ms)
     if (countsForGoals && !monthsDone.has(month) && ms >= monthGoal(month)) {
@@ -643,7 +672,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       add('monthly.completed', 1)
       const mr = rulesFor(`${month}-01`)
       award(at, mr.monthly.xp, mr.monthly.gp, 'quest', `Monthly challenge ${month}: ${monthGoal(month)} sessions`, 'monthly', `monthly:${month}`)
-      chests.push({ key: `monthly:${month}`, label: `Monthly challenge chest (${month})`, earnedAt: at, floor: mr.monthly.chestFloor, ilvl: curLevel })
+      chests.push({ key: ck(`monthly:${month}`), label: `Monthly challenge chest (${month})`, earnedAt: at, floor: mr.monthly.chestFloor, ilvl: curLevel })
     }
 
     // weekly goal (at most 2 sessions a day count toward goals), wager; the streak itself is
@@ -712,7 +741,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
 
   // ---- shop chests
   state.purchases.forEach((p, i) => {
-    if (p.kind === 'chest') chests.push({ key: p.ref ?? `shop:chest:${i}`, label: 'Shop chest', earnedAt: p.at, floor: null, ilvl: curLevel })
+    if (p.kind === 'chest') chests.push({ key: ck(p.ref ?? `shop:chest:${i}`), label: 'Shop chest', earnedAt: p.at, floor: null, ilvl: curLevel })
   })
 
   // ---- wagers placed after the goal was already hit are void (refunded); the action blocks
@@ -786,12 +815,20 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const equippedItems = Object.values(equipped).filter((x): x is GearItem => !!x)
   const bonuses = sumBonuses(equippedItems)
   const openedKeys = new Set(Object.keys(state.opened))
-  const stats = computeStats({ metrics, recentCardioMinutes, recentStepDays, weeklyStreak: current })
+  // Ability scores come from REAL lifetime records, including before a new game started.
+  const lifeStreak = (() => {
+    let n = 0
+    let w = (sessionsPerWeek.get(curWeek) ?? 0) >= curWeekState.goal ? curWeek : addDays(curWeek, -7)
+    while ((sessionsPerWeek.get(w) ?? 0) >= goalsFor(state.questTargetLog, w).weeklySessions) { n++; w = addDays(w, -7) }
+    return n
+  })()
+  const stats = computeStats({ metrics: life, recentCardioMinutes, recentStepDays, weeklyStreak: lifeStreak })
   const gs = gearScore(equippedItems)
   const energy = energyBalance(energyEarn, state.arena.claims)
 
   return {
     rules: nowRules,
+    gameStart: state.gameStart,
     pity: pityStatus(Object.values(state.opened).sort((a, b) => cmp(a.openedAt, b.openedAt)).map(o => o.rarity)),
     totalXp,
     level,

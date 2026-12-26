@@ -6,7 +6,7 @@ import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
 import type { GameSnapshot } from './engine'
 import { UNIQUES } from './loot'
-import { questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity } from './types'
+import { emptyGameState, questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity } from './types'
 
 export class GameActionError extends Error {}
 
@@ -28,6 +28,8 @@ export type GameAction =
   /** Stake GP on hitting this week's session goal (before it is hit). */
   | { type: 'placeWager'; stake: number }
   | { type: 'arenaFight' }
+  /** Start over at level 1 from today. History keeps setting ability scores and PR baselines. */
+  | { type: 'startNewGame' }
 
 export interface ActionContext { userId: string; now: string; today: string; snapshot: GameSnapshot }
 
@@ -186,6 +188,10 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       if (!(stake >= 1 && stake <= max)) throw new GameActionError(`Stake between 1 and ${max} GP.`)
       if (snapshot.gp < stake) throw new GameActionError('Not enough GP.')
       return { ...state, wagers: [...state.wagers, { week, stake, at: now, date: today }] }
+    }
+    case 'startNewGame': {
+      if (state.gameStart === today) throw new GameActionError('A new game already started today.')
+      return { ...emptyGameState(), questTargetLog: state.questTargetLog, gameStart: today }
     }
     case 'arenaFight': {
       if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')

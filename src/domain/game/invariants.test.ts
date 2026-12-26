@@ -446,7 +446,7 @@ describe('event log', () => {
 
   it('wagers get a per-week id so a second wager the same week collides', () => {
     const evs = eventsForAction([{ t: 'wager', wager: { week: '2028-01-17', stake: 5, at: 'a', date: '2028-01-17' } }], 'a', 'batch')
-    expect(evs[0].id).toBe('wager:2028-01-17')
+    expect(evs[0].id).toBe('wager:2028-01-17:2028-01-17')
   })
 
   it('chest opens get deterministic ids so a second device collides instead of double-opening', () => {
