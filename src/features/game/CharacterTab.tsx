@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { EQUIP_SLOTS, heroLook, rarityRank, type GameSnapshot, type GearItem, type Stat as BonusStat } from '../../domain/game'
-import { ConfirmRow, ProgressBar, RarityName, Stat } from './GameBits'
+import { EQUIP_SLOTS, gearSlotOf, heroLook, rarityRank, type GameSnapshot, type GearItem, type Stat as BonusStat } from '../../domain/game'
+import { ConfirmRow, IconStat, ItemIcon, ProgressBar, RarityName, Stat } from './GameBits'
+import { CURRENCY_ICON, SLOT_ICON } from './icons'
 import { RARITY_BG, SLOT_LABEL, formatAffix, formatDate } from './gameUi'
 import { Sprite } from './Sprite'
 import { heroSprite } from './sprites'
@@ -75,10 +76,10 @@ export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapsho
       <Card className="space-y-2">
         <h3 className="font-semibold text-text">Purse</h3>
         <div className="grid grid-cols-4 gap-2">
-          <Stat label="Gold (GP)" value={snapshot.gp.toLocaleString()} />
-          <Stat label="Rerolls" value={Math.max(0, snapshot.rerollTokens)} />
-          <Stat label="Scrolls" value={Math.max(0, snapshot.enchantScrolls)} />
-          <Stat label="Freezes" value={snapshot.streakFreezes} />
+          <IconStat icon={CURRENCY_ICON.gp} label="Gold" value={snapshot.gp.toLocaleString()} />
+          <IconStat icon={CURRENCY_ICON.reroll} label="Rerolls" value={Math.max(0, snapshot.rerollTokens)} />
+          <IconStat icon={CURRENCY_ICON.scroll} label="Scrolls" value={Math.max(0, snapshot.enchantScrolls)} />
+          <IconStat icon={CURRENCY_ICON.freeze} label="Freezes" value={snapshot.streakFreezes} />
         </div>
       </Card>
 
@@ -91,9 +92,16 @@ export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapsho
           {EQUIP_SLOTS.map(slot => {
             const it = snapshot.equipped[slot]
             return (
-              <li key={slot} className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="w-16 shrink-0 text-muted">{SLOT_LABEL[slot]}</span>
-                {it ? <RarityName rarity={it.rarity} className="truncate text-right">{it.name}</RarityName> : <span className="text-muted">Empty</span>}
+              <li key={slot} className="flex items-center gap-3 text-sm">
+                {it ? <ItemIcon item={it} size={34} /> : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-dashed border-border bg-bg opacity-40 grayscale">
+                    <Sprite id={SLOT_ICON[gearSlotOf(slot)]} size={34} />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted">{SLOT_LABEL[slot]}</p>
+                  {it ? <RarityName rarity={it.rarity} className="block truncate">{it.name}</RarityName> : <span className="text-muted">Empty</span>}
+                </div>
               </li>
             )
           })}

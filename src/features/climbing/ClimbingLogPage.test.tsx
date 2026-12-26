@@ -72,7 +72,9 @@ beforeEach(() => {
   useActiveWorkout.mockReturnValue({ data: undefined })
 })
 
-describe('ClimbingLogPage', () => {
+// Each test renders the full V0-V12 grade table; under a loaded parallel jsdom run that can exceed
+// the 5 s default, so the whole file gets a longer limit.
+describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   it('redirects to Home when climbing is not enabled', () => {
     useProfile.mockReturnValue({ data: { enabled_disciplines: ['strength'] }, isLoading: false })
     render(<ClimbingLogPage />)

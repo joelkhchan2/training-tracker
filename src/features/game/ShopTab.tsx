@@ -2,6 +2,8 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { consumableOffers, gearStock, shopForToday, shopRerollGpCost, type GameAction, type GameSnapshot, type GameState } from '../../domain/game'
 import { ItemCard } from './GameBits'
+import { PURCHASE_ICON } from './icons'
+import { Sprite } from './Sprite'
 
 export interface ShopTabProps {
   snapshot: GameSnapshot
@@ -58,8 +60,9 @@ export function ShopTab({ snapshot, state, userId, today, now, busy, run }: Shop
         <h3 className="font-semibold text-text">Supplies</h3>
         <ul className="space-y-2">
           {consumables.map(c => (
-            <li key={c.kind} className="flex items-center justify-between gap-3 rounded-xl border border-border p-2">
-              <div className="min-w-0">
+            <li key={c.kind} className="flex items-center gap-3 rounded-xl border border-border p-2">
+              <Sprite id={PURCHASE_ICON[c.kind]} size={34} className="shrink-0" />
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium text-text">{c.label}</p>
                 <p className="text-xs text-muted">{c.desc}</p>
                 {c.kind === 'streak_freeze' && snapshot.streakFreezes >= snapshot.rules.freezeCap ? <p className="text-xs text-muted">You hold the maximum of {snapshot.rules.freezeCap}.</p> : null}

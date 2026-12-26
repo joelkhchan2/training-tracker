@@ -3,7 +3,10 @@ import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
 import type { DailyQuestKey, GameSnapshot, ResolvedTargets } from '../../domain/game'
+import { Burst } from './Effects'
 import { ProgressBar } from './GameBits'
+import { questIcon } from './icons'
+import { Sprite } from './Sprite'
 import { HIGHLIGHT_BORDER, HIGHLIGHT_TEXT, formatMonth } from './gameUi'
 
 type Targets = ResolvedTargets
@@ -39,6 +42,8 @@ const chip = (active: boolean) => cn('min-h-11 rounded-full border px-3 text-sm'
 
 export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onWager, busy }: QuestsTabProps) {
   const [editing, setEditing] = useState(false)
+  // Quest just completed on this screen: plays a sparkle burst on it (presentation only).
+  const [celebrate, setCelebrate] = useState<{ key: string; n: number } | null>(null)
   const toDraft = (): Draft => ({
     puSets: String(questTargets.pushups.sets), puReps: String(questTargets.pushups.reps),
     plSets: String(questTargets.pullups.sets), plReps: String(questTargets.pullups.reps),
@@ -63,13 +68,17 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
         </div>
         <ul className="space-y-2">
           {snapshot.dailyQuests.map(q => (
-            <li key={q.key} className={cn('flex items-center justify-between gap-3 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
-              <div className="min-w-0">
+            <li key={q.key} className={cn('relative flex items-center gap-3 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
+              <div key={q.done ? 'done' : 'todo'} className={cn('relative shrink-0', q.done ? 'game-pop' : 'opacity-70 grayscale-[60%]')}>
+                <Sprite id={questIcon(q.key)} size={34} />
+                {celebrate?.key === q.key && q.done ? <Burst key={celebrate.n} /> : null}
+              </div>
+              <div className="min-w-0 flex-1">
                 <p className={cn('font-medium', q.done ? 'text-accent' : 'text-text')}>{q.done ? 'Done: ' : ''}{q.label}</p>
                 <p className="text-xs text-muted">{q.key === 'steps10k' ? 'Tap when you hit it' : q.target}{q.source === 'auto' ? ' · detected from your log' : ''} · +{xp.quest} XP</p>
               </div>
               {q.source === 'auto' ? null : (
-                <Button size="sm" variant={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => onToggle(q.key, !q.done)}>
+                <Button size="sm" variant={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => { if (!q.done) setCelebrate({ key: q.key, n: Date.now() }); onToggle(q.key, !q.done) }}>
                   {q.done ? 'Undo' : 'Done'}
                 </Button>
               )}
@@ -116,12 +125,15 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
         <h3 className="font-semibold text-text">Weekly quests</h3>
         <ul className="space-y-3">
           {snapshot.weeklyQuests.map(w => (
-            <li key={w.key} className="space-y-1">
-              <div className="flex items-baseline justify-between text-sm">
-                <span className={w.done ? 'text-accent' : 'text-text'}>{w.done ? 'Done: ' : ''}{w.label}</span>
-                <span className="text-xs text-muted">{w.progress}/{w.target}</span>
+            <li key={w.key} className="flex items-center gap-3">
+              <div className={cn('shrink-0', w.done ? '' : 'opacity-70 grayscale-[60%]')}><Sprite id={questIcon(w.key)} size={34} /></div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className={w.done ? 'text-accent' : 'text-text'}>{w.done ? 'Done: ' : ''}{w.label}</span>
+                  <span className="shrink-0 text-xs text-muted">{w.progress}/{w.target}</span>
+                </div>
+                <ProgressBar fraction={w.progress / w.target} label={w.label} />
               </div>
-              <ProgressBar fraction={w.progress / w.target} label={w.label} />
             </li>
           ))}
         </ul>

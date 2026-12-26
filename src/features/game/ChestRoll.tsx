@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../components/ui/Button'
 import type { GearItem, OpenedChest, Rarity } from '../../domain/game'
+import { cn } from '../../lib/cn'
+import { rarityRank } from '../../domain/game'
+import { Burst, Rays } from './Effects'
 import { ItemCard } from './GameBits'
+import { CURRENCY_ICON, itemIcon } from './icons'
 import { Sprite } from './Sprite'
 import { chestSprite } from './sprites'
 import { RARITY_TEXT, rarityLabel } from './gameUi'
@@ -70,7 +74,11 @@ export function ChestRoll({ opened, item, floor, onClose }: { opened: OpenedChes
   const floorRaised = opened.natural === 1 && opened.rarity !== 'common'
   return (
     <GameDialog label="Chest roll" closable={phase === 'reveal'} onClose={onClose}>
-      <div className="flex justify-center"><Sprite id={chestSprite(floor ?? null)} size={64} className={phase === 'reveal' ? 'game-pop' : 'game-wobble'} /></div>
+      <div className="relative flex justify-center">
+        {phase === 'reveal' && opened.rarity !== 'common' ? <Rays color={`var(--rarity-${opened.rarity})`} size={opened.rarity === 'legendary' ? 280 : 200} /> : null}
+        <Sprite id={phase === 'reveal' ? 'icons/c-chest-open' : chestSprite(floor ?? null)} size={phase === 'reveal' ? 68 : 64} className={cn('relative', phase === 'reveal' ? 'game-pop' : 'game-wobble')} />
+        {phase === 'reveal' && rarityRank(opened.rarity) >= 2 ? <Burst count={rarityRank(opened.rarity) >= 4 ? 16 : 10} distance={rarityRank(opened.rarity) >= 4 ? 90 : 64} /> : null}
+      </div>
       <div aria-hidden="true" className={`mx-auto flex h-24 w-24 items-center justify-center rounded-2xl border-4 border-accent text-4xl font-black ${phase === 'rolling' ? 'animate-pulse text-text' : opened.natural === 20 ? 'text-[var(--rarity-legendary)]' : opened.natural === 1 ? 'text-red-500' : 'text-text'}`}>
         {face}
       </div>
@@ -88,9 +96,9 @@ export function ChestRoll({ opened, item, floor, onClose }: { opened: OpenedChes
             <p className={`text-xl font-bold ${RARITY_TEXT[opened.rarity]}`}>{rarityLabel(opened.rarity)}!</p>
             {opened.pity ? <p className="text-xs text-muted">Bad-luck protection guaranteed this one.</p> : null}
             {floorRaised || (floor && !opened.pity) ? <p className="text-xs text-muted">{floor ? `This chest is ${rarityLabel(floor)} or better, whatever the roll.` : ''}</p> : null}
-            {item ? <div className="text-left"><ItemCard item={item} /></div> : null}
-            <p className="text-sm text-text">
-              +{opened.gp} GP{opened.rerollTokens ? ' · +1 reroll token' : ''}{opened.enchantScrolls ? ' · +1 enchant scroll' : ''}
+            {item ? <div className="game-rise text-left"><ItemCard item={item} /></div> : null}
+            <p className="flex items-center justify-center gap-1 text-sm text-text">
+              <Sprite id={CURRENCY_ICON.gp} size={17} />+{opened.gp} GP{opened.rerollTokens ? ' · +1 reroll token' : ''}{opened.enchantScrolls ? ' · +1 enchant scroll' : ''}
             </p>
           </>
         ) : null}
@@ -109,8 +117,9 @@ export function ChestSummary({ results, onClose }: { results: { opened: OpenedCh
       <p className="text-sm text-muted">+{gp} GP</p>
       <ul className="space-y-1 text-left text-sm">
         {results.map(r => (
-          <li key={r.opened.itemId} className="flex justify-between gap-2">
-            <span className={`truncate ${RARITY_TEXT[r.opened.rarity]}`}>{r.item?.name ?? 'Item'}</span>
+          <li key={r.opened.itemId} className="flex items-center justify-between gap-2">
+            {r.item ? <Sprite id={itemIcon(r.item)} size={34} className="shrink-0" /> : null}
+            <span className={`min-w-0 flex-1 truncate text-left ${RARITY_TEXT[r.opened.rarity]}`}>{r.item?.name ?? 'Item'}</span>
             <span className="shrink-0 text-xs text-muted">d20 {r.opened.natural}</span>
           </li>
         ))}
