@@ -15,8 +15,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Pinned: "latest" makes setup-cli look the release up through the GitHub API on every run,
+      # which fails when that API is rate limited ("Failed to resolve latest Supabase CLI release").
+      # Bump deliberately when a newer CLI is needed.
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 3.8.0 }
       - run: supabase start
       - name: Every public table has RLS enabled
         run: |
