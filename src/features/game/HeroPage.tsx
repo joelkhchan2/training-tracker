@@ -9,7 +9,8 @@ import { questTargetsFor, runArena, type ArenaClaim, type ArenaFightLog, type Ch
 import { AchievementsTab } from './AchievementsTab'
 import { ArenaTab } from './ArenaTab'
 import { BattleView } from './BattleView'
-import { markHeroSeen, powerUpSince, readHeroSeen } from './heroSeen'
+import { markCelebratedLevel, markHeroSeen, powerUpSince, readCelebratedLevel, readHeroSeen } from './heroSeen'
+import { LevelUp } from './LevelUp'
 import { BagTab } from './BagTab'
 import { CharacterTab } from './CharacterTab'
 import { ChestRoll, ChestSummary } from './ChestRoll'
@@ -50,6 +51,15 @@ function HeroContent() {
     // First visit: remember the hero as it is now, so the next workout has something to compare to.
     if (snapshot && !seen) markHeroSeen(snapshot)
   }, [snapshot, seen])
+  // Level-up celebration: once per new level on this device.
+  const [closedAt, setCelebrated] = useState<number | null>(null)
+  const celebrated = closedAt ?? (snapshot ? readCelebratedLevel(snapshot.gameStart) : null)
+  const level = snapshot?.level.level ?? null
+  useEffect(() => {
+    if (snapshot && readCelebratedLevel(snapshot.gameStart) === null) markCelebratedLevel(snapshot.gameStart, snapshot.level.level)
+  }, [snapshot])
+  const levelUp = snapshot && level !== null && celebrated !== null && level > celebrated ? { from: celebrated, to: level } : null
+  const closeLevelUp = () => { if (snapshot) { markCelebratedLevel(snapshot.gameStart, snapshot.level.level); setCelebrated(snapshot.level.level) } }
   const dismissPowerUp = () => { if (snapshot) { markHeroSeen(snapshot); setSeen(readHeroSeen()) } }
   // Briefly ignore taps after a dialog closes or an action completes, so a fast double tap cannot
   // land on whatever is now underneath the finger (e.g. the next chest's Roll button).
@@ -147,6 +157,7 @@ function HeroContent() {
         </div>
       ) : null}
       {roll ? <ChestRoll opened={roll.opened} item={roll.item} floor={roll.floor} onClose={() => { setRoll(null); setGuard(true) }} /> : null}
+      {levelUp && !battle && !roll && !summary ? <LevelUp from={levelUp.from} to={levelUp.to} chests={snapshot?.unopenedChests.length ?? 0} onClose={() => { closeLevelUp(); setGuard(true) }} /> : null}
       {battle ? <BattleView fights={battle.fights} claim={battle.claim} hero={battle.hero} level={battle.level} onClose={() => { setBattle(null); setGuard(true) }} /> : null}
       {summary ? <ChestSummary results={summary} onClose={() => { setSummary(null); setGuard(true) }} /> : null}
     </div>

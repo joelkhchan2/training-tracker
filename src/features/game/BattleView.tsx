@@ -4,7 +4,8 @@ import { cn } from '../../lib/cn'
 import { ARENA, zoneFor, type ArenaClaim, type ArenaFightLog, type HeroCombat } from '../../domain/game'
 import { GameDialog } from './ChestRoll'
 import { Sprite } from './Sprite'
-import { heroSprite, monsterSprite, spriteUrl, zoneScene } from './sprites'
+import { CURRENCY_ICON } from './icons'
+import { heroSprite, monsterSprite, spriteUrl, zoneScene, type ZoneScene } from './sprites'
 
 /** Zone backdrop with the hero on the left and a monster on the right. */
 export function ArenaScene({ stage, heroId, monster, heroClass, monsterClass, heroHp, monsterHp, overlay, shake, height = 168 }: {
@@ -17,8 +18,7 @@ export function ArenaScene({ stage, heroId, monster, heroClass, monsterClass, he
   const ms = monsterSprite(monster)
   return (
     <div className={cn('relative overflow-hidden rounded-2xl border border-border', shake && 'game-shake')} style={{ height, background: scene.sky }}>
-      <div className="game-pixel absolute inset-x-0 bottom-0 h-12" aria-hidden="true"
-        style={{ backgroundImage: `url(${spriteUrl(scene.floor)})`, backgroundSize: '32px 32px', filter: scene.hue ? `hue-rotate(${scene.hue}deg)` : undefined }} />
+      <SceneLayers scene={scene} />
       <div className="absolute bottom-8 left-[14%] flex flex-col items-center">
         {heroHp ? <HpBar {...heroHp} tone="hero" /> : null}
         <div className={heroClass}><Sprite id={heroId} size={72} /></div>
@@ -29,6 +29,24 @@ export function ArenaScene({ stage, heroId, monster, heroClass, monsterClass, he
       </div>
       {overlay}
     </div>
+  )
+}
+
+function SceneLayers({ scene }: { scene: ZoneScene }) {
+  const layer = (id: string, filter: string, extra?: string, size = 'auto 100%', repeat = 'repeat-x') => (
+    <div aria-hidden="true" className={cn('game-pixel absolute inset-0', extra)}
+      style={{ backgroundImage: `url(${spriteUrl(id)})`, backgroundRepeat: repeat, backgroundSize: size, backgroundPosition: 'left bottom', filter: filter === 'none' ? undefined : filter }} />
+  )
+  return (
+    <>
+      {scene.skyImg ? layer(scene.skyImg, 'none') : null}
+      {scene.wall ? layer('wall-brick', 'brightness(0.5)', undefined, '32px 32px', 'repeat') : null}
+      {scene.clouds ? layer(scene.clouds.id, scene.clouds.filter, 'game-drift') : null}
+      {scene.mountains ? <div className="absolute inset-x-0 bottom-6 top-0">{layer('scenes/mountains-far', scene.mountains)}</div> : null}
+      {scene.mountains ? <div className="absolute inset-x-0 bottom-3 top-6">{layer('scenes/mountains-near', scene.mountains)}</div> : null}
+      <div className="game-pixel absolute inset-x-0 bottom-0 h-12" aria-hidden="true"
+        style={{ backgroundImage: `url(${spriteUrl(scene.floor)})`, backgroundSize: '32px 32px', filter: scene.floorFilter === 'none' ? undefined : scene.floorFilter }} />
+    </>
   )
 }
 
@@ -114,7 +132,7 @@ export function BattleView({ fights, claim, hero, level, onClose }: {
         <div className="game-pop absolute inset-x-0 top-3 text-center">
           <p className={cn('text-2xl font-black [text-shadow:0_2px_0_#000]', f.win ? 'text-yellow-300' : 'text-red-300')}>{f.win ? 'Victory!' : 'Defeated'}</p>
           <p className="text-xs font-semibold text-white [text-shadow:0_1px_2px_#000]">
-            {f.win ? `+${f.gp} GP` : 'Train to grow stronger'}
+            {f.win ? <span className="inline-flex items-center gap-1"><Sprite id={CURRENCY_ICON.gp} size={17} />+{f.gp} GP</span> : 'Train to grow stronger'}
             {f.firstClear ? ' · first clear bonus' : ''}
           </p>
         </div>
@@ -163,7 +181,7 @@ function BattleSummary({ claim, onClose }: { claim: ArenaClaim; onClose: () => v
       <div className="grid grid-cols-3 gap-2">
         <Box label="Won" value={claim.wins} />
         <Box label="Lost" value={claim.losses} />
-        <Box label="Gold" value={`+${claim.gp}`} />
+        <Box label="Gold" value={<span className="inline-flex items-center gap-1"><Sprite id={CURRENCY_ICON.gp} size={17} />+{claim.gp}</span>} />
       </div>
       <p className="text-sm text-text">
         {claim.stageAfter > claim.stageBefore ? `Advanced from stage ${claim.stageBefore} to ${claim.stageAfter}.` : `Still on stage ${claim.stageAfter}.`}

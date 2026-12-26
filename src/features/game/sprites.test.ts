@@ -23,3 +23,4 @@ describe('game sprites', () => {
     for (const z of [...ZONES.map(z => z.name), 'Ascension III']) expect(existsSync(file(zoneScene(z).floor))).toBe(true)
   })
 })
+

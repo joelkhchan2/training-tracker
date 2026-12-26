@@ -150,3 +150,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .game-bob, .game-lunge-r, .game-lunge-l, .game-hit, .game-shake, .game-pop, .game-wobble, .game-float { animation: none }
 }
+@keyframes game-burst { 0% { opacity: 1; transform: translate(0, 0) scale(0.6) } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.1) } }
+@keyframes game-rays { to { transform: rotate(360deg) } }
+@keyframes game-drift { from { background-position-x: 0 } to { background-position-x: -540px } }
+@keyframes game-rise { 0% { opacity: 0; transform: translateY(16px) scale(0.8) } 100% { opacity: 1; transform: translateY(0) scale(1) } }
+.game-burst { animation: game-burst 0.8s ease-out forwards }
+.game-rays { animation: game-rays 9s linear infinite }
+.game-drift { animation: game-drift 60s linear infinite }
+.game-rise { animation: game-rise 0.5s ease-out both }
+@media (prefers-reduced-motion: reduce) {
+  .game-burst { animation: none; opacity: 0 }
+  .game-rays, .game-drift, .game-rise { animation: none }
+}

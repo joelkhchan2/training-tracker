@@ -3,6 +3,8 @@ import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
 import { ACHIEVEMENT_CATEGORIES, achievementReward, type AchievementStatus, type GameSnapshot, type Ruleset } from '../../domain/game'
 import { ProgressBar, RarityName } from './GameBits'
+import { CATEGORY_ICON } from './icons'
+import { Sprite } from './Sprite'
 import { RARITY_BG, RARITY_BORDER, formatDate, rarityLabel } from './gameUi'
 
 type Filter = 'all' | 'unlocked' | 'locked'
@@ -13,7 +15,12 @@ function AchievementRow({ a, rules }: { a: AchievementStatus; rules: Ruleset }) 
   const r = achievementReward(def, rules)
   const reward = [r.xp ? `${r.xp} XP` : null, `${r.gp} GP`, r.chestFloor ? `${r.chestFloor}+ chest` : null].filter(Boolean).join(' · ')
   return (
-    <li className={cn('rounded-xl border p-3', unlockedAt ? RARITY_BORDER[def.rarity] : 'border-border opacity-80')}>
+    <li className={cn('flex gap-3 rounded-xl border p-3', unlockedAt ? RARITY_BORDER[def.rarity] : 'border-border opacity-80')}>
+      <div className={cn('flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 bg-bg', unlockedAt ? RARITY_BORDER[def.rarity] : 'border-border grayscale')}
+        style={unlockedAt && def.rarity !== 'common' ? { boxShadow: `0 0 10px -2px var(--rarity-${def.rarity})` } : undefined}>
+        <Sprite id={secret ? CATEGORY_ICON.Secret : CATEGORY_ICON[def.category]} size={34} className={unlockedAt ? undefined : 'opacity-40'} />
+      </div>
+      <div className="min-w-0 flex-1">
       <div className="flex items-baseline justify-between gap-2">
         {secret ? <span className="font-semibold text-muted">???</span> : <RarityName rarity={def.rarity}>{def.name}</RarityName>}
         <span className="shrink-0 text-xs text-muted">{rarityLabel(def.rarity)}</span>
@@ -27,6 +34,7 @@ function AchievementRow({ a, rules }: { a: AchievementStatus; rules: Ruleset }) 
           <p className="text-xs text-muted">{fmt(value)} / {fmt(def.threshold)} · {reward}</p>
         </div>
       )}
+      </div>
     </li>
   )
 }
@@ -69,7 +77,7 @@ export function AchievementsTab({ snapshot }: { snapshot: GameSnapshot }) {
         return (
           <Card key={cat} className="space-y-2">
             <button type="button" className="flex min-h-11 w-full items-center justify-between" onClick={() => setOpen(isOpen ? null : cat)} aria-expanded={isOpen}>
-              <h3 className="font-semibold text-text">{cat}</h3>
+              <span className="flex items-center gap-2"><Sprite id={CATEGORY_ICON[cat]} size={34} className={got ? undefined : 'opacity-50 grayscale'} /><h3 className="font-semibold text-text">{cat}</h3></span>
               <span className="text-sm text-muted">{got}/{all.length} {isOpen ? '▾' : '▸'}</span>
             </button>
             {isOpen ? <ul className="space-y-2">{list.map(a => <AchievementRow key={a.def.key} a={a} rules={snapshot.rules} />)}</ul> : null}

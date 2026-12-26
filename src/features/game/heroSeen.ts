@@ -32,3 +32,15 @@ export function powerUpSince(seen: HeroSeen | null, s: GameSnapshot): PowerUp | 
   const newLook = level && heroLook(now.level).id !== heroLook(seen.level).id ? heroLook(now.level).name : null
   return energy > 0 || stats.length > 0 || level ? { energy, stats, level, newLook } : null
 }
+
+/** The last level whose level-up was celebrated on this device (per game). */
+const LEVEL_KEY = 'tt-hero-levelup'
+export function readCelebratedLevel(gameStart: string | null): number | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LEVEL_KEY) ?? 'null') as { gameStart: string | null; level: number } | null
+    return v && v.gameStart === gameStart && typeof v.level === 'number' ? v.level : null
+  } catch { return null }
+}
+export function markCelebratedLevel(gameStart: string | null, level: number): void {
+  try { localStorage.setItem(LEVEL_KEY, JSON.stringify({ gameStart, level })) } catch { /* nothing to remember */ }
+}

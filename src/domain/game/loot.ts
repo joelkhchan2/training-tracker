@@ -112,7 +112,7 @@ export function rollAffix(rng: Rng, rarity: Rarity, exclude: Stat[] = []): Affix
   return { stat, value }
 }
 
-const BASES: Record<GearSlot, readonly string[]> = {
+export const ITEM_BASES: Record<GearSlot, readonly string[]> = {
   head: ['Headband', 'Cap', 'Helm', 'Hood', 'Circlet', 'Beanie'],
   chest: ['Tank Top', 'Hauberk', 'Training Vest', 'Hoodie', 'Breastplate', 'Singlet'],
   hands: ['Chalk Gloves', 'Hand Wraps', 'Lifting Grips', 'Gauntlets', 'Finger Tape'],
@@ -162,7 +162,7 @@ export function generateItem(opts: { id: string; rng: Rng; rarity: Rarity; ilvl:
   for (let i = 0; i < AFFIX_RANGES[rarity].count; i++) affixes.push(rollAffix(rng, rarity, affixes.map(a => a.stat)))
   if (rarity === 'epic') affixes.push({ stat: 'luck', value: 1 })
   const top = affixes.find(a => a.stat !== 'luck') ?? affixes[0]
-  const name = `${pick(rng, RARITY_ADJ[rarity])} ${pick(rng, BASES[slot])} ${STAT_SUFFIX[top.stat]}`
+  const name = `${pick(rng, RARITY_ADJ[rarity])} ${pick(rng, ITEM_BASES[slot])} ${STAT_SUFFIX[top.stat]}`
   return { id, slot, rarity, name, ilvl, affixes, enchantCount: 0, source, acquiredAt: at }
 }
 
