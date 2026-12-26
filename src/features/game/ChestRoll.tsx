@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '../../components/ui/Button'
 import type { GearItem, OpenedChest, Rarity } from '../../domain/game'
 import { ItemCard } from './GameBits'
+import { Sprite } from './Sprite'
+import { chestSprite } from './sprites'
 import { RARITY_TEXT, rarityLabel } from './gameUi'
 
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -68,6 +70,7 @@ export function ChestRoll({ opened, item, floor, onClose }: { opened: OpenedChes
   const floorRaised = opened.natural === 1 && opened.rarity !== 'common'
   return (
     <GameDialog label="Chest roll" closable={phase === 'reveal'} onClose={onClose}>
+      <div className="flex justify-center"><Sprite id={chestSprite(floor ?? null)} size={64} className={phase === 'reveal' ? 'game-pop' : 'game-wobble'} /></div>
       <div aria-hidden="true" className={`mx-auto flex h-24 w-24 items-center justify-center rounded-2xl border-4 border-accent text-4xl font-black ${phase === 'rolling' ? 'animate-pulse text-text' : opened.natural === 20 ? 'text-[var(--rarity-legendary)]' : opened.natural === 1 ? 'text-red-500' : 'text-text'}`}>
         {face}
       </div>

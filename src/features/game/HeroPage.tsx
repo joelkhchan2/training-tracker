@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
 import { todayLocal, useGame, useGameAction, useToggleQuest } from '../../data/game'
-import { questTargetsFor, type ChestGrant, type GameAction, type GearItem, type OpenedChest, type Rarity } from '../../domain/game'
+import { questTargetsFor, runArena, type ArenaClaim, type ArenaFightLog, type ChestGrant, type GameAction, type GearItem, type HeroCombat, type OpenedChest, type Rarity } from '../../domain/game'
 import { AchievementsTab } from './AchievementsTab'
 import { ArenaTab } from './ArenaTab'
+import { BattleView } from './BattleView'
+import { markHeroSeen, powerUpSince, readHeroSeen } from './heroSeen'
 import { BagTab } from './BagTab'
 import { CharacterTab } from './CharacterTab'
 import { ChestRoll, ChestSummary } from './ChestRoll'
@@ -40,6 +42,15 @@ function HeroContent() {
   const [error, setError] = useState<string | null>(null)
   const [roll, setRoll] = useState<(Opened & { floor: Rarity | null }) | null>(null)
   const [summary, setSummary] = useState<Opened[] | null>(null)
+  const [battle, setBattle] = useState<{ fights: ArenaFightLog[]; claim: ArenaClaim; hero: HeroCombat; level: number } | null>(null)
+  // "Your training powered up your hero": gains since the arena was last seen on this device.
+  const [seen, setSeen] = useState(readHeroSeen)
+  const powerUp = useMemo(() => (snapshot ? powerUpSince(seen, snapshot) : null), [seen, snapshot])
+  useEffect(() => {
+    // First visit: remember the hero as it is now, so the next workout has something to compare to.
+    if (snapshot && !seen) markHeroSeen(snapshot)
+  }, [snapshot, seen])
+  const dismissPowerUp = () => { if (snapshot) { markHeroSeen(snapshot); setSeen(readHeroSeen()) } }
   // Briefly ignore taps after a dialog closes or an action completes, so a fast double tap cannot
   // land on whatever is now underneath the finger (e.g. the next chest's Roll button).
   const [guard, setGuard] = useState(false)
@@ -73,7 +84,23 @@ function HeroContent() {
       onError: e => setError(errorMessage(e)),
     })
   }
-  const busy = action.isPending || toggle.isPending || guard || !!roll || !!summary
+  const fight = (count?: number) => {
+    setError(null)
+    if (snapshot) markHeroSeen(snapshot)
+    setSeen(readHeroSeen())
+    action.mutate({ type: 'arenaFight', count }, {
+      onSuccess: ({ before, after }) => {
+        const claim = after.arena.claims[after.arena.claims.length - 1]
+        if (!claim || !userId || !snapshot) return
+        // Re-run the same seeded fights from the state before the claim to get the blow-by-blow
+        // record for playback; it matches the stored claim exactly.
+        const replay = runArena({ userId, arena: before.arena, hero: claim.hero ?? snapshot.arena.hero, energy: claim.fights, at: claim.at })
+        setBattle({ fights: replay.log, claim, hero: claim.hero ?? snapshot.arena.hero, level: snapshot.level.level })
+      },
+      onError: e => setError(errorMessage(e)),
+    })
+  }
+  const busy = action.isPending || toggle.isPending || guard || !!roll || !!summary || !!battle
 
   return (
     <div className="space-y-4">
@@ -111,8 +138,8 @@ function HeroContent() {
               onWager={stake => run({ type: 'placeWager', stake })} />
           ) : null}
           {tab === 'arena' ? (
-            <ArenaTab snapshot={snapshot} lastClaim={data.state.arena.claims[data.state.arena.claims.length - 1]} progress={data.state.arena.progress} busy={busy}
-              onFight={() => run({ type: 'arenaFight' })} />
+            <ArenaTab snapshot={snapshot} lastClaim={data.state.arena.claims[data.state.arena.claims.length - 1]} progress={data.state.arena.progress} busy={busy || !!data.gameTablesMissing}
+              powerUp={powerUp} onDismissPowerUp={dismissPowerUp} onFight={fight} />
           ) : null}
           {tab === 'achievements' ? <AchievementsTab snapshot={snapshot} /> : null}
           {tab === 'bag' ? <BagTab snapshot={snapshot} busy={busy} run={run} onOpenChest={openChest} onOpenMany={openMany} /> : null}
@@ -120,6 +147,7 @@ function HeroContent() {
         </div>
       ) : null}
       {roll ? <ChestRoll opened={roll.opened} item={roll.item} floor={roll.floor} onClose={() => { setRoll(null); setGuard(true) }} /> : null}
+      {battle ? <BattleView fights={battle.fights} claim={battle.claim} hero={battle.hero} level={battle.level} onClose={() => { setBattle(null); setGuard(true) }} /> : null}
       {summary ? <ChestSummary results={summary} onClose={() => { setSummary(null); setGuard(true) }} /> : null}
     </div>
   )

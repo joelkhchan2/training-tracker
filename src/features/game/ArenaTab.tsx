@@ -1,7 +1,14 @@
+import { useMemo } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { ARENA, isBossStage, monsterFor, zoneFor, type ArenaClaim, type GameSnapshot } from '../../domain/game'
+import { cn } from '../../lib/cn'
+import { ARENA, heroLook, isBossStage, monsterFor, nextBossStage, zoneFor, type ArenaClaim, type GameSnapshot } from '../../domain/game'
+import { ArenaScene } from './BattleView'
 import { ProgressBar, Stat } from './GameBits'
+import { Sprite } from './Sprite'
+import { arenaOdds } from './arenaOdds'
+import type { PowerUp } from './heroSeen'
+import { heroSprite, monsterSprite } from './sprites'
 import { formatDate } from './gameUi'
 
 export interface ArenaTabProps {
@@ -9,64 +16,186 @@ export interface ArenaTabProps {
   lastClaim: ArenaClaim | undefined
   progress: number
   busy: boolean
-  onFight: () => void
+  powerUp: PowerUp | null
+  onDismissPowerUp: () => void
+  /** Fight once, or (count undefined) with all energy. */
+  onFight: (count?: number) => void
 }
 
-export function ArenaTab({ snapshot, lastClaim, progress, busy, onFight }: ArenaTabProps) {
+const pct = (x: number) => `${Math.round(x * 100)}%`
+
+export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismissPowerUp, onFight }: ArenaTabProps) {
   const a = snapshot.arena
   const zone = zoneFor(a.stage)
   const m = monsterFor(a.stage)
   const need = isBossStage(a.stage) ? 1 : ARENA.winsPerStage
   const e = snapshot.rules.energy
+  const level = snapshot.level.level
+  const look = heroLook(level)
+  const heroId = heroSprite(level)
+  const odds = useMemo(() => arenaOdds(snapshot), [snapshot])
+  const boss = odds.boss
+  const bossSprite = monsterSprite(boss.name)
+
   return (
     <div className="space-y-4">
-      <Card className="space-y-2">
-        <div className="flex items-baseline justify-between">
-          <h3 className="text-lg font-bold text-text">{zone.name} · Stage {a.stage}</h3>
-          <span className="text-xs text-muted">best stage {a.maxStage}</span>
-        </div>
-        <p className="text-sm text-text">{m.boss ? 'Boss: ' : ''}<span className={m.boss ? 'font-semibold text-[var(--rarity-legendary)]' : ''}>{m.name}</span> · HP {m.hp} · ATK {m.atk}</p>
-        <ProgressBar fraction={progress / need} label="Stage progress" />
-        <p className="text-xs text-muted">{progress}/{need} wins to clear this stage{m.boss ? ' (boss)' : ''}.</p>
-      </Card>
+      {powerUp ? <PowerUpCard powerUp={powerUp} energy={a.energy} busy={busy} onFight={() => { onDismissPowerUp(); onFight() }} onDismiss={onDismissPowerUp} /> : null}
 
       <Card className="space-y-3">
         <div className="flex items-baseline justify-between">
-          <h3 className="font-semibold text-text">Energy</h3>
+          <h3 className="text-lg font-bold text-text">{zone.name} · Stage {a.stage}</h3>
+          <span className="text-xs text-muted">best {a.maxStage}</span>
+        </div>
+        <ArenaScene stage={a.stage} heroId={heroId} monster={m.name} heroClass="game-bob" monsterClass="game-bob" />
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="text-sm text-text">
+            {m.boss ? 'Boss: ' : ''}<span className={m.boss ? 'font-semibold text-[var(--rarity-legendary)]' : 'font-semibold'}>{m.name}</span>
+            <span className="text-muted"> · HP {m.hp} · ATK {m.atk}</span>
+          </p>
+          <span className={cn('shrink-0 text-sm font-semibold', odds.now >= 0.7 ? 'text-emerald-500' : odds.now >= 0.35 ? 'text-amber-500' : 'text-danger')}>{pct(odds.now)} to win</span>
+        </div>
+        <ProgressBar fraction={progress / need} label="Stage progress" />
+        <p className="text-xs text-muted">{progress}/{need} wins to clear this stage{m.boss ? ' (boss)' : ''}.</p>
+
+        <div className="flex items-baseline justify-between pt-1">
+          <h4 className="font-semibold text-text">Energy</h4>
           <span className="text-sm text-text">{a.energy}/{a.energyCap}</span>
         </div>
         <ProgressBar fraction={a.energy / a.energyCap} barClassName="bg-[var(--game-enchant)]" label="Energy" />
-        <Button fullWidth disabled={busy || a.energy < 1} onClick={onFight}>
-          {a.energy < 1 ? 'No energy: go train' : `Fight with ${a.energy} energy`}
-        </Button>
+        {a.energy < 1 ? (
+          <Button fullWidth disabled>No energy: go train</Button>
+        ) : (
+          <div className="flex gap-2">
+            <Button className="flex-1" variant="secondary" disabled={busy} onClick={() => onFight(1)}>Fight once</Button>
+            <Button className="flex-1" disabled={busy} onClick={() => onFight()}>Auto-battle ({a.energy})</Button>
+          </div>
+        )}
         <p className="text-xs text-muted">
-          Each fight costs 1 energy, and one tap fights until the energy runs out. Energy comes only from training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}. Time alone never refills it.
-          The hero stops after {ARENA.retreatAfterLosses} losses in a row and keeps the rest of the energy for when you are stronger.
+          1 energy per fight. Earned only by training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}.
+          Auto-battle stops after {ARENA.retreatAfterLosses} losses in a row and keeps the rest.
         </p>
       </Card>
 
+      <ZoneMap stage={a.stage} progress={progress} heroId={heroId} />
+
+      <Card className="space-y-3">
+        <div className="flex items-center gap-3">
+          <Sprite id={bossSprite.id} hue={bossSprite.hue} size={48} flip />
+          <div className="min-w-0 flex-1">
+            <h3 className="font-semibold text-text">Next boss: {boss.name}</h3>
+            <p className="text-xs text-muted">Stage {boss.stage} · HP {boss.hp} · ATK {boss.atk}</p>
+          </div>
+          <span className="text-lg font-bold text-text">{pct(odds.vsBoss)}</span>
+        </div>
+        <ProgressBar fraction={odds.vsBoss} label={`Win chance against ${boss.name}`} />
+        {odds.vsBoss >= 0.99 ? (
+          <p className="text-sm text-text">Your hero would beat this boss now. Keep winning to reach stage {boss.stage}.</p>
+        ) : (
+          <div>
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">What would help most</p>
+            <ul className="space-y-1">
+              {odds.ups.map(u => (
+                <li key={u.key} className="flex items-baseline justify-between gap-2 text-sm">
+                  <span className="text-text">{u.label}</span>
+                  <span className={cn('shrink-0 font-semibold', u.gain > 0.005 ? 'text-emerald-500' : 'text-muted')}>
+                    {pct(u.chance)}{u.gain > 0.005 ? ` (+${Math.round(u.gain * 100)})` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="text-xs text-muted">Win chances come from 200 simulated fights with your current hero.</p>
+      </Card>
+
       <Card className="space-y-2">
-        <h3 className="font-semibold text-text">Your hero</h3>
+        <div className="flex items-center gap-3">
+          <Sprite id={heroId} size={56} className="game-bob" />
+          <div>
+            <h3 className="font-semibold text-text">Your hero: {look.name}</h3>
+            <p className="text-xs text-muted">{look.next ? `New look at level ${look.next.from}: ${look.next.name}` : 'Final look reached'}</p>
+          </div>
+        </div>
         <div className="grid grid-cols-4 gap-2">
           <Stat label="ATK" value={a.hero.atk} />
           <Stat label="HP" value={a.hero.hp} />
-          <Stat label="Crit" value={`${Math.round(a.hero.crit * 100)}%`} />
-          <Stat label="Dodge" value={`${Math.round(a.hero.dodge * 100)}%`} />
+          <Stat label="Crit" value={pct(a.hero.crit)} />
+          <Stat label="Dodge" value={pct(a.hero.dodge)} />
         </div>
         <p className="text-xs text-muted">
-          ATK from STR {snapshot.stats.str.score}, HP from CON {snapshot.stats.con.score}, crit and dodge from DEX {snapshot.stats.dex.score}, plus level {snapshot.level.level} and gear score {a.gearScore}.
-          Real gains in strength (STR), climbing (DEX) and conditioning (CON) raise your hero the most; levels and gear help less as they grow.
+          ATK from STR {snapshot.stats.str.score}, HP from CON {snapshot.stats.con.score}, crit and dodge from DEX {snapshot.stats.dex.score}, plus level {level} and gear score {a.gearScore}.
         </p>
       </Card>
 
       {lastClaim ? (
         <Card className="space-y-1">
-          <h3 className="font-semibold text-text">Last battle report</h3>
+          <h3 className="font-semibold text-text">Last battle</h3>
           <p className="text-sm text-text">{lastClaim.wins} won · {lastClaim.losses} lost · stage {lastClaim.stageBefore} to {lastClaim.stageAfter} · +{lastClaim.gp} GP</p>
-          {lastClaim.bosses.length > 0 ? <p className="text-sm text-[var(--rarity-legendary)]">Bosses defeated: stage {lastClaim.bosses.join(', ')}. A boss chest is in your Bag.</p> : null}
-          <p className="text-xs text-muted">{formatDate(lastClaim.at)} · {a.fights} fights in total · {a.bossesCleared.length} boss{a.bossesCleared.length === 1 ? "" : "es"} defeated</p>
+          <p className="text-xs text-muted">{formatDate(lastClaim.at)} · {a.fights} fights in total · {a.bossesCleared.length} boss{a.bossesCleared.length === 1 ? '' : 'es'} defeated</p>
         </Card>
       ) : null}
     </div>
+  )
+}
+
+/** The current zone as a path of 10 stages: cleared, current (with the hero) and the boss ahead. */
+function ZoneMap({ stage, progress, heroId }: { stage: number; progress: number; heroId: string }) {
+  const bossStage = nextBossStage(stage)
+  const first = bossStage - ARENA.bossEvery + 1
+  const zone = zoneFor(first)
+  const stages = Array.from({ length: ARENA.bossEvery }, (_, i) => first + i)
+  const nextZone = zoneFor(bossStage + 1)
+  const boss = monsterSprite(monsterFor(bossStage).name)
+  return (
+    <Card className="space-y-2">
+      <div className="flex items-baseline justify-between">
+        <h3 className="font-semibold text-text">Map: {zone.name}</h3>
+        <span className="text-xs text-muted">Stages {first}–{bossStage}</span>
+      </div>
+      <div className="relative pt-9" role="img" aria-label={`Zone map: on stage ${stage} of ${first} to ${bossStage}; boss at stage ${bossStage}`}>
+        <div className="absolute inset-x-3 top-[3.05rem] h-1 rounded bg-border" />
+        <div className="relative flex items-center justify-between">
+          {stages.map(s => {
+            const isBoss = s === bossStage
+            const cleared = s < stage
+            const here = s === stage
+            return (
+              <div key={s} className="relative flex flex-col items-center">
+                {here ? <div className="absolute -top-9"><Sprite id={heroId} size={32} className="game-bob" /></div> : null}
+                {isBoss ? (
+                  <div className={cn('flex h-9 w-9 items-center justify-center rounded-full border-2 bg-bg', cleared ? 'border-accent' : 'border-[var(--rarity-legendary)]')}>
+                    <Sprite id={boss.id} hue={boss.hue} size={28} flip className={cleared ? 'opacity-50' : undefined} />
+                  </div>
+                ) : (
+                  <div className={cn('h-4 w-4 rounded-full border-2', cleared ? 'border-accent bg-accent' : here ? 'border-accent bg-bg' : 'border-border bg-bg')} />
+                )}
+                <span className={cn('mt-1 text-[10px]', here ? 'font-bold text-text' : 'text-muted')}>{s}</span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      <p className="text-xs text-muted">
+        Stage {stage}: {progress}/{isBossStage(stage) ? 1 : ARENA.winsPerStage} wins. Beat {monsterFor(bossStage).name} to reach {nextZone.name}.
+      </p>
+    </Card>
+  )
+}
+
+function PowerUpCard({ powerUp, energy, busy, onFight, onDismiss }: { powerUp: PowerUp; energy: number; busy: boolean; onFight: () => void; onDismiss: () => void }) {
+  return (
+    <Card className="game-pop space-y-2 border-2 border-accent">
+      <h3 className="font-bold text-text">Your training powered up your hero</h3>
+      <ul className="space-y-0.5 text-sm text-text">
+        {powerUp.energy > 0 ? <li>+{powerUp.energy} energy</li> : null}
+        {powerUp.stats.map(s => <li key={s.key}>{s.key} {s.from} → {s.to}</li>)}
+        {powerUp.level ? <li>Level {powerUp.level.from} → {powerUp.level.to}</li> : null}
+        {powerUp.newLook ? <li className="font-semibold text-accent">New look: {powerUp.newLook}</li> : null}
+      </ul>
+      <div className="flex gap-2">
+        {energy > 0 ? <Button className="flex-1" disabled={busy} onClick={onFight}>Battle now</Button> : null}
+        <Button className="flex-1" variant="secondary" onClick={onDismiss}>Got it</Button>
+      </div>
+    </Card>
   )
 }

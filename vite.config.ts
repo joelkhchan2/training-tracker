@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => ({
       // UpdatePrompt so a deploy applies on a single reload, instead of the
       // silent autoUpdate that left stale bundles cached until a full reinstall.
       registerType: 'prompt',
+      // Precache the game sprites too, so the arena works offline.
+      workbox: { globPatterns: ['**/*.{js,css,html,png,svg,woff2}'] },
       manifest: {
         name: 'Training Tracker',
         short_name: 'Training',
