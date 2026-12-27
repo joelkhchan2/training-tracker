@@ -34,6 +34,40 @@ export function climbingProgress(rows: ClimbRow[], today: string, days = 90): { 
   return { grades, mixed }
 }
 
+export interface GradeMilestone { grade: number; firstSent: string; sends: number }
+
+/** Every grade sent, hardest first: the day it was first sent and how many sends since. */
+export function gradeMilestones(rows: ClimbRow[], today: string): GradeMilestone[] {
+  const by = new Map<number, GradeMilestone>()
+  for (const r of rows) {
+    const g = parseVGrade(r.grade)
+    if (g == null || r.count <= 0 || r.date > today) continue
+    const e = by.get(g) ?? { grade: g, firstSent: r.date, sends: 0 }
+    e.sends += r.count
+    if (r.date < e.firstSent) e.firstSent = r.date
+    by.set(g, e)
+  }
+  return [...by.values()].sort((a, b) => b.grade - a.grade)
+}
+
+export interface MonthSends { month: string; /** Sends at the hardest grade, and at the one below it. */ top: number; second: number; sessions: number }
+
+/** Sends per month at the two hardest grades sent, for the last `months` months (empty ones included). */
+export function hardSendsByMonth(rows: ClimbRow[], today: string, months = 8): { grade: number; months: MonthSends[] } | null {
+  const grade = gradeMilestones(rows, today)[0]?.grade
+  if (grade == null) return null
+  const list: MonthSends[] = []
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)) - 1
+  for (let i = months - 1; i >= 0; i--) {
+    const month = new Date(Date.UTC(y, m - i, 1)).toISOString().slice(0, 7)
+    const mine = rows.filter(r => r.date.slice(0, 7) === month && r.date <= today)
+    const at = (g: number) => mine.filter(r => parseVGrade(r.grade) === g).reduce((n, r) => n + r.count, 0)
+    list.push({ month, top: at(grade), second: at(grade - 1), sessions: new Set(mine.map(r => r.date)).size })
+  }
+  while (list.length > 1 && list[0].sessions === 0) list.shift()
+  return { grade, months: list }
+}
+
 function shift(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 }

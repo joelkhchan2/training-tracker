@@ -89,7 +89,11 @@ describe('HeroPage', () => {
     setup()
     render(<MemoryRouter initialEntries={['/hero?tab=achievements']}><HeroPage /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: /Consistency/ }))
-    expect(screen.getByText('First Steps')).toBeInTheDocument()
+    const ladder = screen.getByRole('button', { name: /sessions? of any kind/, expanded: false })
+    expect(within(ladder).getByRole('img', { name: /of 8 steps done/ })).toBeInTheDocument()
+    fireEvent.click(ladder)
+    expect(screen.getAllByText('First Steps').length).toBeGreaterThan(0)
+    expect(screen.getByText('Thousand Sessions')).toBeInTheDocument()
   })
 
   it('opens a chest from the bag', () => {

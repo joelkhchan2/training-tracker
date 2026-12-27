@@ -15,6 +15,7 @@ import { BuilderPage } from './features/programs/BuilderPage'
 import { AppLayout } from './features/shell/AppLayout'
 import { HistoryPage } from './features/history/HistoryPage'
 import { ProgressPage } from './features/progress/ProgressPage'
+import { ExercisePage } from './features/progress/ExercisePage'
 import { OneRepMaxCalculatorPage } from './features/progress/OneRepMaxCalculatorPage'
 import { SessionDetailPage } from './features/history/SessionDetailPage'
 import { SettingsPage } from './features/settings/SettingsPage'
@@ -81,6 +82,7 @@ export function AppRoutes() {
       <Route path="/climbing/new" element={<Protected><ClimbingLogPage /></Protected>} />
       <Route path="/home-workout" element={<Protected><HomeWorkoutPage /></Protected>} />
       <Route path="/history/:sessionId" element={<Protected><SessionDetailPage /></Protected>} />
+      <Route path="/progress/exercise/:key" element={<Protected><ExercisePage /></Protected>} />
       <Route path="/progress/calculator" element={<Protected><OneRepMaxCalculatorPage /></Protected>} />
 
       {/* Authenticated, in-shell (tab bar) — one Protected gate wrapping the layout */}

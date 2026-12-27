@@ -1,7 +1,6 @@
 /// <reference types="node" />
 import { describe, it, expect } from 'vitest'
 import { createClient } from '@supabase/supabase-js'
-import { buildClimbingRecord } from './personalRecords'
 const url = process.env.VITE_SUPABASE_URL ?? 'http://127.0.0.1:54321'
 const anon = process.env.VITE_SUPABASE_ANON_KEY
 async function makeUser(email: string) {
@@ -56,8 +55,7 @@ describe.skipIf(!anon)('personal records RLS', () => {
     })
     expect(projErr).toBeNull()
 
-    // Read personal records the same way usePersonalRecords does: seeded max_v_grade PR row
-    // plus live climbing_sends grades, filtered to count > 0 (the fix under test).
+    // The two sources of the hardest grade: the max_v_grade row and the logged sends.
     const { data: prs } = await client
       .from('personal_records').select('value').eq('user_id', userId).eq('pr_type', 'max_v_grade')
     const seededMaxGrade = prs && prs.length > 0 ? Number(prs[0].value) : null
@@ -66,9 +64,8 @@ describe.skipIf(!anon)('personal records RLS', () => {
       .from('climbing_sends').select('grade').eq('user_id', userId).gt('count', 0)
     const liveGrades = (sends ?? []).map((r) => r.grade as string)
 
-    // The projecting V7 must never surface as a PR: not via the RPC's own PR row, and not
-    // via the raw climbing_sends read that feeds buildClimbingRecord on the Progress tab.
+    // The projecting V7 must never surface as a record in either.
     expect(liveGrades).toEqual(['V3'])
-    expect(buildClimbingRecord(seededMaxGrade, liveGrades)).toBe(3)
+    expect(seededMaxGrade).toBe(3)
   })
 })

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
@@ -8,8 +8,12 @@ import { NumberField } from '../../components/ui/NumberField'
 import { useDeleteSession, useUpdateSession } from '../../data/sessionHistory'
 import { useSessionDetail, formatSet } from '../../data/sessionDetail'
 import type { ClimbingSendRow, SessionDetail, SessionHeader } from '../../data/sessionDetail'
+import { useTraining, type Training } from '../../data/training'
+import { useAuth } from '../../lib/useAuth'
+import { BestBadge, BestLine } from '../progress/NewBest'
+import { exercisePath } from '../progress/progressFormat'
 import { usePrefs } from '../settings/usePrefs'
-import { formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
+import { exerciseKey, formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
 
 function HeaderCard({ header }: { header: SessionHeader }) {
   const unit = usePrefs(s => s.weightUnit)
@@ -50,15 +54,25 @@ function EditCard({ detail, busy, onSave, onCancel }: {
   )
 }
 
-function Body({ detail }: { detail: SessionDetail }) {
+function Body({ detail, sessionId, training }: { detail: SessionDetail; sessionId: string | undefined; training: Training | null }) {
+  const nav = useNavigate()
   const unit = usePrefs(s => s.weightUnit)
   if (detail.kind === 'strength') {
     if (detail.exercises.length === 0) return <Card><p className="text-muted">Nothing recorded for this session.</p></Card>
+    const records = (sessionId && training?.records.get(sessionId)) || []
     return (
       <div className="space-y-3">
-        {detail.exercises.map((ex, i) => (
+        {detail.exercises.map((ex, i) => {
+          const key = exerciseKey(ex.exerciseName)
+          const record = records.find(r => r.key === key)
+          const known = training?.exercises.some(e => e.key === key)
+          return (
           <Card key={`${ex.exerciseName}-${i}`} className="space-y-3">
-            <p className="truncate text-lg font-semibold text-text">{ex.exerciseName}</p>
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 text-lg font-semibold text-text">{ex.exerciseName}</p>
+              {known ? <Button size="sm" variant="secondary" aria-label={`Progress for ${ex.exerciseName}`} onClick={() => nav(exercisePath(key))}>Progress</Button> : null}
+            </div>
+            {record ? <p className="flex items-start gap-2 text-sm text-text"><BestBadge>New best</BestBadge><BestLine record={record} named={false} /></p> : null}
             <div className="space-y-2">
               {ex.sets.map((s, j) => (
                 <div key={j} className="flex items-center gap-3 text-sm">
@@ -69,7 +83,8 @@ function Body({ detail }: { detail: SessionDetail }) {
               ))}
             </div>
           </Card>
-        ))}
+          )
+        })}
       </div>
     )
   }
@@ -88,8 +103,10 @@ function Body({ detail }: { detail: SessionDetail }) {
   }
   // climbing
   if (detail.sends.length === 0) return <Card><p className="text-muted">Nothing recorded for this session.</p></Card>
+  const grade = sessionId ? training?.gradeRecords.get(sessionId) : undefined
   return (
     <Card className="space-y-1">
+      {grade != null ? <BestBadge className="mb-1">{`First V${grade}`}</BestBadge> : null}
       {detail.sends.map((s, i) => (
         <p key={i} className="text-sm text-muted">{climbingLine(s)}</p>
       ))}
@@ -113,6 +130,10 @@ function climbingLine(s: ClimbingSendRow): string {
 export function SessionDetailPage() {
   const { sessionId } = useParams()
   const nav = useNavigate()
+  // Opened from an exercise's own page: Back returns there instead of to the list.
+  const fromExercise = (useLocation().state as { fromExercise?: boolean } | null)?.fromExercise === true
+  const { user } = useAuth()
+  const { training } = useTraining(user?.id)
   const { data: detail, isLoading, isError, refetch } = useSessionDetail(sessionId)
   const deleteSession = useDeleteSession()
   const updateSession = useUpdateSession()
@@ -133,7 +154,7 @@ export function SessionDetailPage() {
   }
 
   return (
-    <AppShell title="Session" onBack={() => nav('/history')}>
+    <AppShell title="Session" onBack={() => (fromExercise ? nav(-1) : nav('/history'))}>
       {isLoading ? (
         <p className="text-muted">Loading…</p>
       ) : isError && !detail ? (
@@ -163,7 +184,7 @@ export function SessionDetailPage() {
               </Button>
             </div>
           )}
-          <Body detail={detail} />
+          <Body detail={detail} sessionId={sessionId} training={training} />
           {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
           <Button variant="ghost" fullWidth className="text-danger" onClick={handleDelete} disabled={deleteSession.isPending}>
             {deleteSession.isPending ? 'Deleting…' : 'Delete session'}

@@ -12,14 +12,13 @@ import type { LinearProgressionConfig } from '../../domain/types'
 import type { ActiveWorkoutBundle } from '../../data/queries'
 import type { ExerciseListItem } from '../../data/exerciseCatalog'
 
-const { usePersonalRecords, mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseSearch } = vi.hoisted(() => {
+const { mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseSearch } = vi.hoisted(() => {
   const mockMutate = vi.fn()
   const mockSwapMutate = vi.fn()
   // The page awaits mutateAsync; tests settle it through the familiar onSuccess/onError pair.
   const mutateAsync = (payload: unknown) => new Promise((resolve, reject) => { mockMutate(payload, { onSuccess: resolve, onError: reject }) })
   return {
     mutateAsync,
-    usePersonalRecords: vi.fn((): { data: unknown } => ({ data: { strength: [], climbingMaxGrade: null, cardio: [] } })),
     mockNavigate: vi.fn(),
     useActiveWorkout: vi.fn(),
     useSaveWorkout: vi.fn(() => ({ mutateAsync, isPending: false })),
@@ -51,7 +50,6 @@ vi.mock('../game/useGameBefore', () => ({ useGameBefore: () => null }))
 vi.mock('../game/SessionRewards', () => ({ SessionRewards: ({ doneTo }: { doneTo: string }) => <button onClick={() => mockNavigate(doneTo)}>Done</button> }))
 vi.mock('../../data/queries', () => ({ useActiveWorkout }))
 vi.mock('../../data/mutations', () => ({ useSaveWorkout }))
-vi.mock('../../data/personalRecords', () => ({ usePersonalRecords }))
 vi.mock('../../data/saveProgram', () => ({ useSwapProgramExercise }))
 // The in-session "+ Log" button (LogMenuSheet) reads enabled disciplines via useProfile
 // (react-query); this test harness has no QueryClientProvider, so stub it out.
@@ -400,9 +398,7 @@ describe('WorkoutPage', () => {
     ])
   })
 
-  it('shows the SummarySheet with tonnage and a detected PR on save success', async () => {
-    // The best comes from every logged set, not just the stored personal_records rows.
-    usePersonalRecords.mockReturnValue({ data: { strength: [{ exerciseName: 'Squat', bestE1rm: 250, bestVolume: 99999 }] } })
+  it('shows the SummarySheet with tonnage on save success', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
     renderAtWorkout()
 
@@ -427,7 +423,6 @@ describe('WorkoutPage', () => {
     // The session is cleared by the save itself, so closing the app here cannot re-save it.
     expect(useSessionStore.getState().status).toBe('idle')
     expect(screen.getByText('2,800')).toBeInTheDocument()
-    expect(screen.getByText(/New record: Squat e1RM 350 \(was 250\)/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 

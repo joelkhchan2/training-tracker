@@ -12,7 +12,7 @@ import { SetRow } from './SetRow'
 import { ExerciseHistorySheet } from './ExerciseHistorySheet'
 import { useSessionStore } from './sessionStore'
 import type { ExerciseInputType, SessionExercise } from './sessionStore'
-import { formatWeight, type WeightUnit } from '../../domain'
+import { formatDay, formatDuration, formatWeight, type WeightUnit } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
 
 export interface ExerciseCardProps {
@@ -42,9 +42,14 @@ function doneVolume(exercise: SessionExercise): number {
 
 /** Formats the "last time" hint for a history session: the heaviest non-warmup set as
  *  "W×R" when any qualifying set has a weight, or, for a purely bodyweight session, the
- *  set with the most reps as "BW×R". Returns null only when the session has no non-warmup
- *  set with a rep count at all. */
+ *  set with the most reps as "BW×R", or the longest hold. Returns null only when the session
+ *  has no non-warmup set with reps or a hold at all. */
 function topSet(session: ExerciseHistorySession, unit: WeightUnit): string | null {
+  const holds = session.sets.filter((s) => !s.isWarmup && s.durationSeconds)
+  if (holds.length > 0) {
+    const best = holds.reduce((a, b) => (b.durationSeconds! > a.durationSeconds! ? b : a))
+    return `${formatDuration(best.durationSeconds!)}${best.weight ? ` +${formatWeight(best.weight, unit)}` : ''}`
+  }
   const candidates = session.sets.filter((s) => !s.isWarmup && s.reps != null)
   if (candidates.length === 0) return null
   const withWeight = candidates.filter((s) => s.weight != null)
@@ -209,7 +214,7 @@ export function ExerciseCard({ exIdx, exercise, exerciseId, onReplace, onRemove 
 
         {last && lastTop ? (
           <p className="text-xs text-muted">
-            last: {lastTop} · {last.date}
+            last: {lastTop} · {formatDay(last.date)}
           </p>
         ) : null}
 

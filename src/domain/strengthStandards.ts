@@ -32,3 +32,14 @@ export function strengthLevel(e1rm: number, bodyWeight: number, lift: string): S
     nextWeight: nextRatio == null ? null : Math.round(nextRatio * bodyWeight),
   }
 }
+
+/** Where a lift stands: its level and how far it is towards the next one (0-1). */
+export function strengthStanding(e1rm: number, bodyWeight: number, lift: string): (StrengthResult & { fraction: number }) | null {
+  const r = strengthLevel(e1rm, bodyWeight, lift)
+  const ratios = strengthRatios(lift)
+  if (!r || !ratios) return null
+  const i = r.nextLevel ? LEVELS.indexOf(r.nextLevel) : -1
+  if (i < 0) return { ...r, fraction: 1 }
+  const lo = i === 0 ? 0 : ratios[i - 1]
+  return { ...r, fraction: Math.max(0, Math.min(1, (e1rm / bodyWeight - lo) / (ratios[i] - lo))) }
+}

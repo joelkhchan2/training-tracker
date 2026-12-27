@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ExerciseCard } from './ExerciseCard'
 import { useSessionStore } from './sessionStore'
+import { formatDay } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
 import type { ExerciseHistorySession } from '../../data/exerciseHistory'
 
@@ -109,7 +110,7 @@ describe('ExerciseCard', () => {
 
       render(<ExerciseCard exIdx={0} exercise={ex} exerciseId="ex-1" onRemove={vi.fn()} onReplace={vi.fn()} />)
 
-      expect(screen.getByText('last: 155×3 · 2026-07-20')).toBeInTheDocument()
+      expect(screen.getByText(`last: 155×3 · ${formatDay('2026-07-20')}`)).toBeInTheDocument()
 
       const historyButton = screen.getByRole('button', { name: 'History for Squat' })
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
@@ -144,7 +145,7 @@ describe('ExerciseCard', () => {
         />,
       )
 
-      expect(screen.getByText('last: BW×8 · 2026-07-20')).toBeInTheDocument()
+      expect(screen.getByText(`last: BW×8 · ${formatDay('2026-07-20')}`)).toBeInTheDocument()
     })
   })
 
@@ -194,7 +195,7 @@ describe('ExerciseCard — kg mode', () => {
       isLoading: false,
     })
     render(<ExerciseCard exIdx={0} exercise={ex} exerciseId="ex-1" onRemove={vi.fn()} onReplace={vi.fn()} />)
-    expect(screen.getByText('last: 70.3 kg×3 · 2026-07-20')).toBeInTheDocument() // 155 lb -> 70.3 kg
+    expect(screen.getByText(`last: 70.3 kg×3 · ${formatDay('2026-07-20')}`)).toBeInTheDocument() // 155 lb -> 70.3 kg
   })
 
   it('the running "vol" hint shows the converted, kg-suffixed volume', () => {

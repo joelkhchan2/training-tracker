@@ -83,9 +83,3 @@ export interface PrescribedExercise { exerciseName: string; tmKey?: string; sets
 export interface LoggedSet { exerciseName: string; weight: number; reps: number }
 /** One climbing row: grade (0-8) -> send count. */
 export type ClimbingSends = Record<number, number>
-
-export type PrType = 'e1rm' | 'volume' | 'max_v_grade'
-export interface PersonalRecord { exerciseName: string; prType: PrType; value: number }
-export interface DetectedPR {
-  exerciseName: string; prType: PrType; oldValue: number | null; newValue: number
-}

@@ -122,7 +122,7 @@ export function ClimbingLogPage() {
    *  strength session (same day/date as the climbing log), then clears that session's draft.
    *  Mirrors the ad-hoc branch of WorkoutPage's save flow — no program/cursor/progression,
    *  since exercises added here are never tied to a prescribed program day. */
-  async function saveInlineExercises(): Promise<void> {
+  async function saveInlineExercises(): Promise<string | undefined> {
     if (!user || !sessionClientId) return
     const needsResolve = sessionExercises
       .filter((ex) => ex.adhoc || !ex.exerciseId)
@@ -171,8 +171,9 @@ export function ClimbingLogPage() {
         : {}),
     }
 
-    await saveWorkout.mutateAsync({ clientId: sessionClientId, session, sets, adhoc: true })
+    const { sessionId } = await saveWorkout.mutateAsync({ clientId: sessionClientId, session, sets, adhoc: true })
     resetSession()
+    return sessionId
   }
 
   const climbingEnabled = (profile?.enabled_disciplines ?? []).includes('climbing')
@@ -208,9 +209,10 @@ export function ClimbingLogPage() {
     // now, because once saved the program's current day is already the next one.
     const doneTo = counts ? '/' : '/history'
 
+    let sessionId: string | undefined
     if (hasExercises) {
       try {
-        await saveInlineExercises()
+        sessionId = await saveInlineExercises()
       } catch (err) {
         setError((err as Error).message || 'Could not save your exercises. Please try again.')
         return
@@ -218,7 +220,7 @@ export function ClimbingLogPage() {
     }
 
     if (!valid) {
-      setSaved({ before: gameBefore, savedAt: Date.now(), doneTo, pr: null })
+      setSaved({ before: gameBefore, savedAt: Date.now(), sessionId, doneTo, pr: null })
       return
     }
 
@@ -234,7 +236,7 @@ export function ClimbingLogPage() {
           // Clear the persisted draft first so the next log starts blank and a killed-app-then-
           // reopen can't resurrect an already-saved session. The saved screen has its own state.
           resetDraft()
-          setSaved({ before: gameBefore, savedAt: Date.now(), doneTo, pr: res.newMaxGrade != null ? { newMax: res.newMaxGrade, prevMax: res.previousMaxGrade } : null })
+          setSaved({ before: gameBefore, savedAt: Date.now(), sessionId, doneTo, pr: res.newMaxGrade != null ? { newMax: res.newMaxGrade, prevMax: res.previousMaxGrade } : null })
         },
         onError: () => setError('Could not save. Please try again.'),
       },

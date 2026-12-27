@@ -1,161 +1,50 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
+import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
-import { formatDuration } from '../../domain/duration'
+import { useTraining } from '../../data/training'
+import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
-import { usePersonalRecords, filterSortRecords } from '../../data/personalRecords'
-import type { StrengthRecord, CardioRecord } from '../../data/personalRecords'
-import { formatPace, formatWeight } from '../../domain'
-import { ClimbingProgressCard } from './ClimbingProgressCard'
-import { usePrefs } from '../settings/usePrefs'
+import { ClimbingTab } from './ClimbingTab'
+import { RecordsTab } from './RecordsTab'
+import { StrengthTab } from './StrengthTab'
 
-function RecordCard({ r }: { r: StrengthRecord }) {
-  const unit = usePrefs(s => s.weightUnit)
-  const e1rm = r.bestE1rm > 0
-    ? `e1RM ${formatWeight(r.bestE1rm, unit)}${r.bestE1rmWeight != null && r.bestE1rmReps != null ? ` · ${formatWeight(r.bestE1rmWeight, unit)}×${r.bestE1rmReps}` : ''}`
-    : null
-  const vol = r.bestVolume > 0 ? `vol ${formatWeight(r.bestVolume, unit)}` : null
-  const dur = r.bestDuration > 0
-    ? `hold ${formatDuration(r.bestDuration)}${r.bestDurationWeight != null ? ` · ${formatWeight(r.bestDurationWeight, unit)}` : ''}`
-    : null
-  const detail = [e1rm, vol, dur].filter(Boolean).join('  ·  ')
-  return (
-    <Card>
-      <p className="font-medium text-text">{r.exerciseName}</p>
-      {detail ? <p className="text-sm text-muted">{detail}</p> : null}
-    </Card>
-  )
+const TABS = { strength: 'Strength', climbing: 'Climbing', records: 'Records' } as const
+type Tab = keyof typeof TABS
+const LAST_TAB = 'tt-progress-tab'
+
+function savedTab(): string | null {
+  try { return localStorage.getItem(LAST_TAB) } catch { return null }
 }
 
-function CardioRecordCard({ r }: { r: CardioRecord }) {
-  const dist = r.bestDistanceKm > 0 ? `${r.bestDistanceKm} km` : null
-  const pace = r.bestPaceDurationMinutes != null && r.bestPaceDistanceKm != null
-    ? formatPace(r.bestPaceDurationMinutes, r.bestPaceDistanceKm)
-    : null
-  const dur = r.bestDurationMinutes > 0 ? `${r.bestDurationMinutes} min` : null
-  const detail = [dist, pace ? `${pace} /km` : null, dur].filter(Boolean).join('  ·  ')
-  return (
-    <Card>
-      <p className="font-medium text-text">{r.activity}</p>
-      {detail ? <p className="text-sm text-muted">{detail}</p> : null}
-    </Card>
-  )
-}
-
-function titleCase(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1)
-}
-
+/** Lifting and climbing progress. Opens on the tab used last on this device. */
 export function ProgressPage() {
   const { user } = useAuth()
-  const nav = useNavigate()
-  const { data, isLoading, isError } = usePersonalRecords(user?.id)
-
-  const [query, setQuery] = useState('')
-  const [pattern, setPattern] = useState('all')
-  const [sort, setSort] = useState<'e1rm' | 'volume' | 'name'>('e1rm')
-
-  const strength = useMemo(() => data?.strength ?? [], [data])
-  const climbing = data?.climbingMaxGrade ?? null
-  const cardio = data?.cardio ?? []
-  const empty = strength.length === 0 && climbing == null && cardio.length === 0
-
-  const patternOptions = useMemo(() => {
-    const distinct = new Set<string>()
-    let hasNull = false
-    for (const r of strength) {
-      if (r.movementPattern == null) hasNull = true
-      else distinct.add(r.movementPattern)
-    }
-    const opts = ['all', ...Array.from(distinct).sort(), ...(hasNull ? ['other'] : [])]
-    return opts
-  }, [strength])
-
-  const visible = useMemo(
-    () => filterSortRecords(strength, { query, pattern, sort }),
-    [strength, query, pattern, sort],
-  )
-
-  const filterActive = query !== '' || pattern !== 'all'
-  const showClimbing = climbing != null && pattern === 'all' && query === ''
-  const showCardio = cardio.length > 0 && pattern === 'all' && query === ''
-
+  const { training, isLoading, isError, refetch } = useTraining(user?.id)
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('tab') ?? savedTab() ?? ''
+  const tab: Tab = asked in TABS ? (asked as Tab) : 'strength'
+  const show = (t: Tab) => {
+    try { localStorage.setItem(LAST_TAB, t) } catch { /* private mode: the URL still holds it */ }
+    setParams({ tab: t }, { replace: true })
+  }
   return (
     <AppShell title="Progress">
       <div className="space-y-6">
-        <ClimbingProgressCard userId={user?.id} />
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-text">Tools</h2>
-          <button type="button" onClick={() => nav('/progress/calculator')} className="block w-full text-left">
-            <Card>
-              <p className="font-medium text-text">1RM Calculator</p>
-              <p className="text-sm text-muted">Estimate your one-rep max and training loads</p>
-            </Card>
-          </button>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-text">Personal records</h2>
-          {isLoading ? (
-            <p className="text-muted">Loading…</p>
-          ) : isError ? (
-            <p role="alert" className="text-sm text-danger">Could not load your records. Please try again.</p>
-          ) : empty ? (
-            <Card><p className="text-muted">Log some workouts to see your records here.</p></Card>
-          ) : (
-            <>
-              <div className="flex flex-wrap gap-2">
-                <input
-                  type="search"
-                  aria-label="Search records"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  placeholder="Search records"
-                  className="min-h-[44px] flex-1 rounded-xl border border-border bg-transparent px-3 py-2 text-sm text-text"
-                />
-                <select
-                  aria-label="Filter by movement"
-                  value={pattern}
-                  onChange={e => setPattern(e.target.value)}
-                  className="min-h-[44px] rounded-xl border border-border bg-transparent px-3 py-2 text-sm text-text"
-                >
-                  {patternOptions.map(p => (
-                    <option key={p} value={p}>{titleCase(p)}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Sort records"
-                  value={sort}
-                  onChange={e => setSort(e.target.value as 'e1rm' | 'volume' | 'name')}
-                  className="min-h-[44px] rounded-xl border border-border bg-transparent px-3 py-2 text-sm text-text"
-                >
-                  <option value="e1rm">e1RM ↓</option>
-                  <option value="volume">Volume ↓</option>
-                  <option value="name">Name A–Z</option>
-                </select>
-              </div>
-
-              {visible.length === 0 && filterActive ? (
-                <Card><p className="text-muted">No matching records.</p></Card>
-              ) : (
-                visible.map(r => <RecordCard key={r.exerciseId} r={r} />)
-              )}
-              {showClimbing ? (
-                <Card>
-                  <p className="font-medium text-text">Climbing</p>
-                  <p className="text-sm text-muted">max V{climbing}</p>
-                </Card>
-              ) : null}
-              {showCardio ? (
-                <>
-                  <p className="text-sm font-medium text-muted">Cardio</p>
-                  {cardio.map(c => <CardioRecordCard key={c.activity} r={c} />)}
-                </>
-              ) : null}
-            </>
-          )}
-        </section>
+        <div role="tablist" aria-label="Progress" className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-surface p-1">
+          {(Object.keys(TABS) as Tab[]).map(t => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => show(t)}
+              className={cn('min-h-11 rounded-lg text-sm font-semibold', tab === t ? 'bg-accent text-accent-fg' : 'text-muted')}>{TABS[t]}</button>
+          ))}
+        </div>
+        {training ? (
+          tab === 'strength' ? <StrengthTab training={training} /> : tab === 'climbing' ? <ClimbingTab training={training} /> : <RecordsTab training={training} />
+        ) : isError ? (
+          <Card className="space-y-3">
+            <p role="alert" className="text-text">Could not load your progress. Check your signal.</p>
+            <Button fullWidth onClick={() => void refetch()}>Try again</Button>
+          </Card>
+        ) : isLoading ? <p className="text-muted">Loading…</p> : null}
       </div>
     </AppShell>
   )

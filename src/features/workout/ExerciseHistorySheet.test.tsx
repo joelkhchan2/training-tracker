@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ExerciseHistorySheet } from './ExerciseHistorySheet'
+import { formatDay } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
 
 const { useExerciseHistory } = vi.hoisted(() => ({ useExerciseHistory: vi.fn() }))
@@ -19,8 +20,8 @@ describe('ExerciseHistorySheet', () => {
     const { container } = render(<ExerciseHistorySheet exerciseId="ex-1" exerciseName="Squat" onClose={vi.fn()} />)
 
     expect(screen.getByText('Squat')).toBeInTheDocument()
-    expect(screen.getByText('2026-07-20')).toBeInTheDocument()
-    expect(screen.getByText('2026-07-13')).toBeInTheDocument()
+    expect(screen.getByText(formatDay('2026-07-20'))).toBeInTheDocument()
+    expect(screen.getByText(formatDay('2026-07-13'))).toBeInTheDocument()
     expect(screen.getByText(/e1RM 165/)).toBeInTheDocument()
     expect(screen.getByText(/e1RM 145/)).toBeInTheDocument()
     expect(container.querySelector('polyline')).toBeInTheDocument()
@@ -60,6 +61,17 @@ describe('ExerciseHistorySheet', () => {
     expect(screen.getByText('BW×8, BW×6')).toBeInTheDocument()
     expect(screen.getByText('14 reps')).toBeInTheDocument()
     expect(screen.queryByText(/e1RM 0/)).not.toBeInTheDocument()
+  })
+
+  it('shows holds as times with a trend, not as "0 reps" and an empty line', () => {
+    const hold = (sessionId: string, date: string, seconds: number, weight: number | null = null) =>
+      ({ sessionId, date, e1rm: 0, volume: 0, sets: [{ weight, reps: null, durationSeconds: seconds, isWarmup: false }] })
+    useExerciseHistory.mockReturnValue({ data: [hold('s2', '2026-07-20', 18, 35), hold('s1', '2026-07-13', 12)], isLoading: false })
+    const { container } = render(<ExerciseHistorySheet exerciseId="ex-1" exerciseName="Front Lever Progression" onClose={vi.fn()} />)
+    expect(screen.getByText('0:18 +35')).toBeInTheDocument()
+    expect(screen.getByText('best 0:12')).toBeInTheDocument()
+    expect(screen.queryByText(/reps/)).not.toBeInTheDocument()
+    expect(container.querySelector('polyline')).toBeInTheDocument()
   })
 })
 

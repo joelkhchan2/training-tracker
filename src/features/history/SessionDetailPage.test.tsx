@@ -5,8 +5,11 @@ import { usePrefs } from '../settings/usePrefs'
 
 const { useSessionDetail } = vi.hoisted(() => ({ useSessionDetail: vi.fn() }))
 const { useDeleteSession, updateMutate } = vi.hoisted(() => ({ useDeleteSession: vi.fn(), updateMutate: vi.fn() }))
+const { useTraining } = vi.hoisted(() => ({ useTraining: vi.fn(() => ({ training: null as unknown })) }))
 const nav = vi.fn()
 
+vi.mock('../../data/training', () => ({ useTraining }))
+vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('../../data/sessionDetail', async () => {
   const actual = await vi.importActual<typeof import('../../data/sessionDetail')>('../../data/sessionDetail')
   return { ...actual, useSessionDetail }
@@ -14,6 +17,7 @@ vi.mock('../../data/sessionDetail', async () => {
 vi.mock('../../data/sessionHistory', () => ({ useDeleteSession, useUpdateSession: () => ({ mutate: updateMutate, isPending: false }) }))
 vi.mock('react-router-dom', () => ({
   useNavigate: () => nav,
+  useLocation: () => ({ state: null }),
   useParams: () => ({ sessionId: 's1' }),
 }))
 
@@ -39,6 +43,24 @@ beforeEach(() => {
 })
 
 describe('SessionDetailPage', () => {
+  it('marks the exercise that set a record and links to its progress', () => {
+    const point = { sessionId: 's1', date: '2026-07-20', value: 15, weight: null, reps: 15, seconds: null }
+    useTraining.mockReturnValue({ training: {
+      records: new Map([['s1', [{ key: 'pull up', name: 'Pull-ups', measure: 'reps', estimates1rm: false, point, previous: 12 }]]]),
+      gradeRecords: new Map(), exercises: [{ key: 'pull up' }],
+    } })
+    useSessionDetail.mockReturnValue({ isLoading: false, data: { kind: 'strength', header, exercises: [
+      { exerciseName: 'Pull-ups', sets: [{ weight: null, reps: 15, durationSeconds: null, isWarmup: false }] },
+      { exerciseName: 'Squat', sets: [{ weight: 200, reps: 5, durationSeconds: null, isWarmup: false }] },
+    ] } })
+    render(<SessionDetailPage />)
+    expect(screen.getAllByText('New best')).toHaveLength(1)
+    expect(screen.getByText('15 reps (was 12 reps)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Progress for Pull-ups' }))
+    expect(nav).toHaveBeenCalledWith('/progress/exercise/pull%20up')
+    useTraining.mockReturnValue({ training: null })
+  })
+
   it('renders Loading… while the query is loading', () => {
     useSessionDetail.mockReturnValue({ data: undefined, isLoading: true })
     render(<SessionDetailPage />)

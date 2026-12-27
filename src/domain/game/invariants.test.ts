@@ -30,12 +30,14 @@ function richInput(): GameInput {
   const dates = ['2027-12-25', '2028-01-01', '2027-10-31', '2028-02-29', '2027-08-13', '2028-03-06', '2028-03-07', '2028-03-08']
   dates.forEach((d, i) => {
     sessions.push(sess(`st${i}`, d, 'strength'))
-    for (const [name, w, r] of [['Squat', 225 + i * 10, 5], ['Bench Press', 185 + i * 5, 5], ['Barbell Deadlift', 315 + i * 10, 3], ['Overhead Press', 115 + i * 5, 3], ['Pull-ups', 45, 3], ['Pull-ups', null, 12], ['Chin-ups', null, 12], ['Push-ups', null, 40], ['Parallel Bar Dips', null, 20]] as const) {
+    for (const [name, w, r] of [['Squat', 225 + i * 10, 5], ['Bench Press', 185 + i * 5, 5], ['Barbell Deadlift', 315 + i * 10, 3], ['Overhead Press', 115 + i * 5, 3], ['Pull-ups', 45, 3], ['Pull-ups', null, 12], ['Chin-ups', null, 12], ['Push-ups', null, 40], ['Parallel Bar Dips', null, 20], ['Parallel Bar Dips', 45, 5], ['Hanging Leg Raises', null, 15], ['Toe to Bars', null, 10], ['Hammer Curl', 30, 10]] as const) {
       sets.push(set(`st${i}`, name, w, r))
     }
     for (const [name, dur] of [['Plank', 120], ['Dead Hang', 60], ['Front Lever', 12], ['L-sit', 30], ['Handstand', 30]] as const) sets.push(set(`st${i}`, name, null, null, dur + i))
+    sets.push(set(`st${i}`, 'Max Hang 20mm', 35, null, 8))
     sessions.push(sess(`cl${i}`, d, 'climbing'))
     climbs.push({ sessionId: `cl${i}`, grade: `V${Math.min(12, i + 2)}`, count: 12, attempts: 30, repeatCount: 0, repeatAttempts: 0 })
+    climbs.push({ sessionId: `cl${i}`, grade: 'V3', count: 3, attempts: 4, repeatCount: 0, repeatAttempts: 0 })
     sessions.push(sess(`ca${i}`, d, 'cardio'))
     cardio.push({ sessionId: `ca${i}`, activity: ['Running', 'Swimming', 'Rowing', 'Cycling', 'Walking', 'Hiking'][i % 6], durationMinutes: 60, distanceKm: 12 })
   })

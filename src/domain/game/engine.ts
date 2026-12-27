@@ -1,10 +1,11 @@
 import { epley1RM, round1 } from '../oneRepMax'
 import { newProblemShare, parseVGrade } from '../climbing'
 import { strengthLevel } from '../strengthStandards'
+import { muscleGroupFor } from '../volume'
 import { HOME_WORKOUT_SESSION_TYPE } from '../presets/homeWorkout'
 import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievements'
 import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
-import { bodyweightKey, cardioClass, holdKey, liftKey, type LiftKey } from './classify'
+import { bodyweightKey, cardioClass, holdKey, hangingCoreKey, isLoadedHang, liftKey, type LiftKey } from './classify'
 import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
 import { currentEquipped, gpMultiplier, makeBonusTimeline, pityStatus, sumBonuses, xpMultiplier, type Bonuses, type PityStatus, type XpCategory } from './loot'
@@ -69,6 +70,8 @@ export interface GameSnapshot {
   chests: ChestGrant[]
   unopenedChests: ChestGrant[]
   achievements: AchievementStatus[]
+  /** Every metric over the whole history, including what came before a new game: the all-time bests. */
+  lifetime: Readonly<Record<string, number>>
   /** Closest locked achievements (goal-gradient: near goals motivate most). */
   nextGoals: AchievementStatus[]
   unlockedCount: number
@@ -431,6 +434,16 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const stepRuns = new Map<string, number>()
   const classesSeen = new Set<string>()
 
+  // Muscle groups trained per week (this game), for the balanced-week achievements.
+  const weekGroups = new Map<string, Set<string>>()
+  const groupNames = new Map<string, string>()
+  const groupOf = (name: string) => {
+    let g = groupNames.get(name)
+    if (g === undefined) { g = muscleGroupFor(name); groupNames.set(name, g) }
+    return g
+  }
+  const fullBody = (g: Set<string>) => ['Chest', 'Back', 'Shoulders', 'Legs', 'Core'].every(x => g.has(x))
+
   const recentFrom = addDays(today, -29)
   let recentCardioMinutes = 0
   let recentStepDays = 0
@@ -574,6 +587,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
       const bw = bwAt(s.date) ?? s.bodyWeight
       add('sets.total', sets.length)
       max('session.maxSets', sets.length)
+      let tonnage = 0
+      const groups = weekGroups.get(week) ?? new Set<string>()
+      weekGroups.set(week, groups)
+      const fullBefore = fullBody(groups)
       const sessBest = new Map<string, { e1rm: number; reps: number; dur: number }>()
       for (const x of sets) {
         const reps = x.reps ?? 0
@@ -609,8 +626,25 @@ export function computeGame(raw: GameInput): GameSnapshot {
             }
           }
         }
+        if (bk === 'dips' && reps > 0) max('dips.addedMax', w)
+        const ck = hangingCoreKey(x.exerciseName)
+        if (ck && reps > 0) max(`set.maxReps.${ck}`, reps)
+        if ((x.durationSeconds ?? 0) >= 5 && isLoadedHang(x.exerciseName)) max('hang.addedMax', w)
+        const group = groupOf(x.exerciseName)
+        add(`sets.group.${group}`, 1)
+        if (inGame) groups.add(group)
+        tonnage += w * reps
         const hk = holdKey(x.exerciseName)
         if (hk && (x.durationSeconds ?? 0) > 0) max(`hold.max.${hk}`, x.durationSeconds as number)
+      }
+      max('session.tonnage', Math.round(tonnage))
+      if (!fullBefore && fullBody(groups)) add('weeks.fullBody', 1)
+      for (const m of inGame ? [metrics, life] : [life]) {
+        // Only a total of all three lifts counts.
+        if (m['e1rm.squat'] && m['e1rm.bench'] && m['e1rm.deadlift']) {
+          m['total.big3'] = Math.round(m['e1rm.squat'] + m['e1rm.bench'] + m['e1rm.deadlift'])
+          if (m === metrics) touched.add('total.big3')
+        }
       }
       const cap = isHome ? r.xp.homeSetCap : r.xp.strengthSetCap
       award(at, Math.round((Math.min(sets.length, cap) * r.xp.strengthPerSet + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'strength', sessionLabel(`${s.sessionType || 'Strength'} session`), 'session', `session:${s.id}`)
@@ -651,7 +685,15 @@ export function computeGame(raw: GameInput): GameSnapshot {
         raw += f * (r.xp.climbAttempt * (newAtt + r.xp.repeatFactor * repAtt) + r.xp.climbSend * (newSends + r.xp.repeatFactor * repSends))
         add('climb.sends', c.count)
         add('climb.attempts', att)
-        if (share) add('climb.newSends', Math.max(0, share.sends))
+        if (share) {
+          add('climb.newSends', newSends)
+          // Tries are logged per grade, not per problem. A send that was not a flash took at least two
+          // tries, so at least this many of the sends were flashes.
+          const flashes = Math.max(0, 2 * newSends - newAtt)
+          add('climb.flashes', flashes)
+          if (flashes > 0) max('climb.maxFlashPlus1', n + 1)
+          for (let g = 4; g <= Math.min(8, n); g++) add(`climb.sendsFrom.${g}`, newSends)
+        }
         if (maxBefore >= 0 && n >= maxBefore) add('climb.hardAttempts', att)
         if (maxBefore >= 0 && n >= maxBefore - 1) bump(week, 'hardClimbAttempts', att, at)
         sessionSends += c.count
@@ -872,6 +914,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     chests: [...chests].sort((a, b) => cmp(a.earnedAt, b.earnedAt) || cmp(a.key, b.key)),
     unopenedChests: chests.filter(c => !openedKeys.has(c.key)).sort((a, b) => cmp(a.earnedAt, b.earnedAt) || cmp(a.key, b.key)),
     achievements,
+    lifetime: life,
     nextGoals: achievements
       .filter(a => !a.unlockedAt && !a.def.hidden && !a.def.meta && a.value > 0 && a.value < a.def.threshold)
       .sort((a, b) => b.value / b.def.threshold - a.value / a.def.threshold || cmp(a.def.key, b.def.key))

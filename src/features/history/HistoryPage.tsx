@@ -6,6 +6,8 @@ import { Card } from '../../components/ui/Card'
 import { NavIcon } from '../shell/NavIcon'
 import { formatDay } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
+import { useTraining } from '../../data/training'
+import { BestBadge } from '../progress/NewBest'
 import { useSessionHistory } from '../../data/sessionHistory'
 import type { CardioHistoryRow, StrengthHistoryRow, ClimbingHistoryRow } from '../../data/sessionHistory'
 
@@ -50,9 +52,16 @@ function ClimbingRow({ row }: { row: ClimbingHistoryRow }) {
   )
 }
 
+/** What made this session special: exercise records, or the first send of a new hardest grade. */
+function Earned({ bests, grade }: { bests: number; grade: number | undefined }) {
+  if (grade != null) return <BestBadge>{`First V${grade}`}</BestBadge>
+  return bests > 0 ? <BestBadge>{bests === 1 ? 'New best' : `${bests} bests`}</BestBadge> : null
+}
+
 export function HistoryPage() {
   const { user } = useAuth()
   const { data: rows, isLoading, isError, refetch } = useSessionHistory(user?.id)
+  const { training } = useTraining(user?.id)
   const nav = useNavigate()
 
   // Restore the scroll offset saved when the user last opened a detail, once the list is present.
@@ -94,6 +103,7 @@ export function HistoryPage() {
                     : row.kind === 'climbing' ? <ClimbingRow row={row} />
                     : <StrengthRow row={row} />}
                 </div>
+                {training ? <Earned bests={training.records.get(row.id)?.length ?? 0} grade={training.gradeRecords.get(row.id)} /> : null}
               </Card>
             </button>
           ))}
