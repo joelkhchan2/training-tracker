@@ -1,28 +1,23 @@
-import { useCommonExercises } from '../../data/commonExercises'
-import { useAuth } from '../../lib/useAuth'
-import { ExercisePicker } from '../programs/ExercisePicker'
-import type { PickedExercise } from '../programs/ExercisePicker'
+import type { ReactNode } from 'react'
+import { ExercisePicker, type ExercisePickerProps } from '../programs/ExercisePicker'
 
-export interface ExercisePickerSheetProps {
-  onPick: (pick: PickedExercise) => void
+export interface ExercisePickerSheetProps extends Omit<ExercisePickerProps, 'pinned'> {
   onClose: () => void
+  /** Shown above the list. */
+  children?: ReactNode
 }
 
-/** Bottom-sheet host for the shared ExercisePicker, used to add or replace an exercise
- *  mid-workout. Picking routes to onPick (the caller decides add vs replace) then closes.
- *  Feeds the picker's Suggested section from useCommonExercises, labeled "Common". */
-export function ExercisePickerSheet({ onPick, onClose }: ExercisePickerSheetProps) {
-  const { user } = useAuth()
-  const { data: common = [] } = useCommonExercises(user?.id)
-
+/** Bottom sheet around the shared ExercisePicker. The caller decides what a pick does and closes it. */
+export function ExercisePickerSheet({ onClose, children, ...picker }: ExercisePickerSheetProps) {
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={onClose}>
-      <div
-        className="mx-auto max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl bg-surface p-4"
+      <div role="dialog" aria-modal="true" aria-label="Choose an exercise"
+        className="mx-auto h-[88dvh] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-t-2xl bg-surface p-4"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 1rem)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ExercisePicker onPick={onPick} suggested={common} suggestedLabel="Common" />
+        {children}
+        <ExercisePicker {...picker} pinned />
         <button type="button" onClick={onClose} className="w-full rounded-xl border border-border bg-bg py-3 text-text">
           Cancel
         </button>

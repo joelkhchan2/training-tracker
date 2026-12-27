@@ -94,13 +94,13 @@ export type ExerciseInputType = 'weighted' | 'bodyweight' | 'timed' | 'weighted_
  *  a catalog 'timed' exercise always defaults to timed; a catalog 'bodyweight' exercise,
  *  or a bodyweight-kind custom exercise, defaults to bodyweight; everything else
  *  (weighted, unknown/null exercise_type with a strength kind) defaults to weighted.
- *  'weighted_time' has no catalog default — it is reachable only via the ExerciseCard
+ *  'weighted_time' comes from how the user logged the exercise lately, or from the ExerciseCard
  *  override control. */
 export function defaultInputType(
   exerciseType: string | null | undefined,
   kind: DraftExerciseKind,
 ): ExerciseInputType {
-  if (exerciseType === 'timed') return 'timed'
+  if (exerciseType === 'timed' || exerciseType === 'weighted_time') return exerciseType
   if (exerciseType === 'bodyweight' || kind === 'bodyweight') return 'bodyweight'
   return 'weighted'
 }

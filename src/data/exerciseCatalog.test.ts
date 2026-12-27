@@ -1,150 +1,56 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
-import { createElement } from 'react'
-import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { useExerciseSearch } from './exerciseCatalog'
+import { createElement, type ReactNode } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { savedCatalog, useExerciseCatalog } from './exerciseCatalog'
 
-// Mirrors the subset of the supabase-js query builder useExerciseSearch touches:
-// select(...).eq('is_active', true).is('canonical_id', null).or(...).ilike(...).limit(...),
-// plus call recording so tests can assert the exact filter args (same shape as
-// programLibrary.test.ts's fakeTable).
-interface QueryCall { method: string; args: unknown[] }
-
-function fakeTable(rows: unknown[], record: (method: string, args: unknown[]) => void) {
-  const builder = {
-    select: (...args: unknown[]) => { record('select', args); return builder },
-    eq: (...args: unknown[]) => { record('eq', args); return builder },
-    is: (...args: unknown[]) => { record('is', args); return builder },
-    or: (...args: unknown[]) => { record('or', args); return builder },
-    ilike: (...args: unknown[]) => { record('ilike', args); return builder },
-    limit: (...args: unknown[]) => { record('limit', args); return builder },
-    then: (resolve: (v: { data: unknown[]; error: null }) => unknown) =>
-      Promise.resolve({ data: rows, error: null }).then(resolve),
-  }
-  return builder
-}
-
-function makeSupabase(rows: unknown[], calls: QueryCall[] = []) {
-  return {
-    from: (table: string) => {
-      if (table !== 'exercises') throw new Error(`unexpected table: ${table}`)
-      return fakeTable(rows, (method, args) => calls.push({ method, args }))
+const { range, useGameData } = vi.hoisted(() => ({ range: vi.fn(), useGameData: vi.fn() }))
+const calls: unknown[][] = []
+vi.mock('./game', () => ({ useGameData }))
+vi.mock('./supabase', () => ({
+  getSupabase: () => ({
+    from: () => {
+      const b = { select: (...a: unknown[]) => { calls.push(['select', ...a]); return b }, or: (...a: unknown[]) => { calls.push(['or', ...a]); return b }, order: () => b, range }
+      return b
     },
-  }
-}
+  }),
+}))
+const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, children)
+const row = (id: string, name: string, user_id: string | null = null) => ({ id, name, user_id, canonical_id: null, is_active: true, exercise_type: null, primary_muscles: null, equipment: null, popularity: null })
 
-const { getSupabase, __setSupabase } = vi.hoisted(() => {
-  let current: unknown
-  return {
-    getSupabase: () => current,
-    __setSupabase: (client: unknown) => { current = client },
-  }
-})
+beforeEach(() => { localStorage.clear(); calls.length = 0; range.mockReset(); useGameData.mockReset().mockReturnValue({ data: undefined }) })
 
-vi.mock('./supabase', () => ({ getSupabase }))
-
-// Raw supabase row (snake_case, as the DB returns it) vs. the ExerciseListItem the hook
-// must map it to (camelCase) — these are deliberately different objects so a test that
-// forgets to map would fail on shape, not just field values.
-const SQUAT_ROW = {
-  id: 'ex-squat',
-  name: 'Squat',
-  exercise_type: 'weighted' as const,
-  canonical_id: null,
-  primary_muscles: 'quadriceps, glutes',
-  equipment: 'barbell',
-}
-const SQUAT_ITEM = {
-  id: 'ex-squat',
-  name: 'Squat',
-  exerciseType: 'weighted' as const,
-  primaryMuscles: 'quadriceps, glutes',
-  equipment: 'barbell',
-}
-
-function createWrapper() {
-  const queryClient = new QueryClient()
-  function Wrapper({ children }: { children: ReactNode }) {
-    return createElement(QueryClientProvider, { client: queryClient }, children)
-  }
-  return { Wrapper, queryClient }
-}
-
-describe('useExerciseSearch', () => {
-  it('stays disabled (no fetch) for a blank/whitespace-only term', () => {
-    const calls: QueryCall[] = []
-    __setSupabase(makeSupabase([SQUAT_ROW], calls))
-    const { Wrapper } = createWrapper()
-
-    const { result } = renderHook(() => useExerciseSearch('   ', 'user-1'), { wrapper: Wrapper })
-
-    expect(result.current.fetchStatus).toBe('idle')
-    expect(calls).toHaveLength(0)
+describe('useExerciseCatalog', () => {
+  it('reads shared and own rows, past the 1000-row cap', async () => {
+    range.mockImplementation((from: number) => Promise.resolve({ data: from === 0 ? Array.from({ length: 1000 }, (_, i) => row(`a${i}`, `Move ${i}`)) : [row('last', 'Last One', 'u1')], error: null, count: 1001 }))
+    const { result } = renderHook(() => useExerciseCatalog('u1'), { wrapper })
+    await waitFor(() => expect(result.current.items).toHaveLength(1001))
+    expect(result.current.items.find(i => i.id === 'last')?.own).toBe(true)
+    expect(calls).toContainEqual(['or', 'user_id.is.null,user_id.eq.u1'])
   })
-
-  it('stays disabled (no fetch) when userId is undefined', () => {
-    const calls: QueryCall[] = []
-    __setSupabase(makeSupabase([SQUAT_ROW], calls))
-    const { Wrapper } = createWrapper()
-
-    const { result } = renderHook(() => useExerciseSearch('squat', undefined), { wrapper: Wrapper })
-
-    expect(result.current.fetchStatus).toBe('idle')
-    expect(calls).toHaveLength(0)
+  it('ranks by the training log', async () => {
+    range.mockResolvedValue({ data: [row('1', 'Squat'), row('2', 'Zottman Curl')], error: null, count: 2 })
+    useGameData.mockReturnValue({ data: { sessions: [{ id: 's', date: '2026-01-01' }], sets: [{ sessionId: 's', exerciseName: 'Zottman Curl', weight: 20, reps: 8, durationSeconds: null }] } })
+    const { result } = renderHook(() => useExerciseCatalog('u1'), { wrapper })
+    await waitFor(() => expect(result.current.items[0]?.name).toBe('Zottman Curl'))
   })
-
-  it('queries active rows scoped to global-or-own, name ilike the term, capped at 25, and maps to ExerciseListItem', async () => {
-    const calls: QueryCall[] = []
-    __setSupabase(makeSupabase([SQUAT_ROW], calls))
-    const { Wrapper } = createWrapper()
-
-    const { result } = renderHook(() => useExerciseSearch('squat', 'user-1'), { wrapper: Wrapper })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-    const selectCall = calls.find(c => c.method === 'select')
-    const eqCall = calls.find(c => c.method === 'eq')
-    const isCall = calls.find(c => c.method === 'is')
-    const orCall = calls.find(c => c.method === 'or')
-    const ilikeCall = calls.find(c => c.method === 'ilike')
-    const limitCall = calls.find(c => c.method === 'limit')
-
-    expect(selectCall?.args).toEqual(['id, name, exercise_type, primary_muscles, equipment'])
-    expect(eqCall?.args).toEqual(['is_active', true])
-    expect(isCall?.args).toEqual(['canonical_id', null])
-    expect(orCall?.args[0]).toBe('user_id.is.null,user_id.eq.user-1')
-    expect(ilikeCall?.args).toEqual(['name', '%squat%'])
-    expect(limitCall?.args).toEqual([25])
-    expect(result.current.data).toEqual([SQUAT_ITEM])
+  it('keeps working from the saved copy with no signal, for the same user only', async () => {
+    range.mockResolvedValueOnce({ data: [row('1', 'Squat')], error: null, count: 1 })
+    const first = renderHook(() => useExerciseCatalog('u1'), { wrapper })
+    await waitFor(() => expect(first.result.current.items).toHaveLength(1))
+    range.mockResolvedValue({ data: null, error: new Error('offline') })
+    const second = renderHook(() => useExerciseCatalog('u1'), { wrapper })
+    expect(second.result.current.items).toHaveLength(1)
+    await waitFor(() => expect(range).toHaveBeenCalledTimes(2))
+    expect(second.result.current.isError).toBe(false)
+    const other = renderHook(() => useExerciseCatalog('u2'), { wrapper })
+    await waitFor(() => expect(other.result.current.isError).toBe(true))
+    expect(other.result.current.items).toEqual([])
   })
-
-  it('excludes alias rows (canonical_id set) from the query filters, only canonical rows returned', async () => {
-    // The catalog query filters canonical_id is null at the DB level, so an alias
-    // row (canonical_id set) never reaches the client; this asserts the filter
-    // that enforces that is present alongside is_active, matching the brief's
-    // "alias rows excluded, canonical rows returned" requirement.
-    const calls: QueryCall[] = []
-    __setSupabase(makeSupabase([SQUAT_ROW], calls))
-    const { Wrapper } = createWrapper()
-
-    const { result } = renderHook(() => useExerciseSearch('squat', 'user-1'), { wrapper: Wrapper })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-    const isCall = calls.find(c => c.method === 'is')
-    expect(isCall?.args).toEqual(['canonical_id', null])
-    expect(result.current.data).toEqual([SQUAT_ITEM])
-  })
-
-  it('fetches under the exact query key [exerciseSearch, term, userId]', async () => {
-    __setSupabase(makeSupabase([SQUAT_ROW]))
-    const { Wrapper, queryClient } = createWrapper()
-
-    const { result } = renderHook(() => useExerciseSearch('squat', 'user-1'), { wrapper: Wrapper })
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-
-    expect(queryClient.getQueryCache().find({ queryKey: ['exerciseSearch', 'squat', 'user-1'] })).toBeDefined()
+  it('ignores a saved copy it cannot read', () => {
+    for (const bad of ['{', 'null', '{"userId":"u1","rows":[{"id":1}]}', '{"userId":"u1","rows":[]}']) {
+      localStorage.setItem('tt-exercise-catalog', bad)
+      expect(savedCatalog('u1')).toBeUndefined()
+    }
   })
 })

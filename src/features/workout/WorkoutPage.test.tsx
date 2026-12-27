@@ -10,9 +10,10 @@ import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import type { PrescribedExercise } from '../../domain/types'
 import type { LinearProgressionConfig } from '../../domain/types'
 import type { ActiveWorkoutBundle } from '../../data/queries'
-import type { ExerciseListItem } from '../../data/exerciseCatalog'
+import type { ExerciseCatalog } from '../../data/exerciseCatalog'
+import { testCatalog } from '../../data/testCatalog'
 
-const { mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseSearch } = vi.hoisted(() => {
+const { mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseCatalog } = vi.hoisted(() => {
   const mockMutate = vi.fn()
   const mockSwapMutate = vi.fn()
   // The page awaits mutateAsync; tests settle it through the familiar onSuccess/onError pair.
@@ -26,7 +27,7 @@ const { mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync,
     mockSwapMutate,
     useSwapProgramExercise: vi.fn(() => ({ mutate: mockSwapMutate, isPending: false })),
     fetchLastSetsByExercise: vi.fn(),
-    useExerciseSearch: vi.fn((): { data: ExerciseListItem[] } => ({ data: [] })),
+    useExerciseCatalog: vi.fn<() => ExerciseCatalog>(),
   }
 })
 
@@ -61,25 +62,9 @@ vi.mock('../../data/exerciseHistory', async (importOriginal) => {
   // fetchLastSetsByExercise (swap re-prefill) is mocked so tests control its resolution timing.
   return { ...actual, useExerciseHistory: () => ({ data: undefined, isLoading: false }), fetchLastSetsByExercise }
 })
-vi.mock('../../data/exerciseCatalog', () => ({ useExerciseSearch }))
-// Replace-mode now renders SubstituteSheet, which calls useAlternateExercises (a real
-// useQuery); this test harness has no QueryClientProvider, so stub it out. Non-empty so
-// SubstituteSheet's mapped `suggested` list is non-empty and ExercisePicker renders the
-// "Suggested alternates" heading (it omits the section entirely when suggested is empty).
-vi.mock('../../data/alternateExercises', () => ({
-  useAlternateExercises: () => ({
-    data: [{ id: 'ex-dl', name: 'Barbell Deadlift', exerciseType: 'weighted', primaryMuscles: null, equipment: null, sharedCount: 3 }],
-    isLoading: false,
-  }),
-}))
-// ExercisePicker (embedded by both SubstituteSheet and ExercisePickerSheet) now calls these
-// two hooks itself; this test harness has no QueryClientProvider, so stub them out too.
-vi.mock('../../data/favoriteExercises', () => ({
-  useFavoriteExercises: () => ({ items: [], ids: new Set() }),
-  useToggleFavorite: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('../../data/recentExercises', () => ({ useRecentExercises: () => ({ data: [] }) }))
-vi.mock('../../data/commonExercises', () => ({ useCommonExercises: () => ({ data: [] }) }))
+vi.mock('../../data/exerciseCatalog', () => ({ useExerciseCatalog }))
+// ExercisePicker calls these hooks itself; this test harness has no QueryClientProvider, so stub them out too.
+vi.mock('../../data/favoriteExercises', () => ({ useFavoriteIds: () => [], isFavorite: () => false, useToggleFavorite: () => ({ mutate: vi.fn() }) }))
 vi.mock('../../data/resolveDraftExercises', () => ({
   resolveExercisesByName: vi.fn(async () => ({ 'Face Pulls': 'ex-facepulls' })),
 }))
@@ -215,8 +200,8 @@ beforeEach(() => {
   vi.mocked(resolveExercisesByName).mockClear()
   vi.mocked(resolveExercisesByName).mockImplementation(async () => ({ 'Face Pulls': 'ex-facepulls' }))
   fetchLastSetsByExercise.mockReset()
-  useExerciseSearch.mockReset()
-  useExerciseSearch.mockReturnValue({ data: [] })
+  useExerciseCatalog.mockReset()
+  useExerciseCatalog.mockReturnValue(testCatalog([{ id: 'ex-squat', name: 'Squat' }, { id: 'ex-dl', name: 'Barbell Deadlift' }]))
 })
 
 describe('WorkoutPage', () => {
@@ -506,19 +491,15 @@ describe('WorkoutPage — drag sensors + insert-in-place', () => {
 
   it('renders a "+ Add exercise here" affordance above each card; picking from it inserts at that index', () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [{ id: 'ex-fp', name: 'Face Pulls', exerciseType: 'weighted', primaryMuscles: null, equipment: null }] })
+    useExerciseCatalog.mockReturnValue(testCatalog([{ id: 'ex-fp', name: 'Face Pulls', exerciseType: 'weighted' }]))
     renderAtWorkout()
 
     const gapButtons = screen.getAllByRole('button', { name: '+ Add exercise here' })
     expect(gapButtons).toHaveLength(2) // one per exercise: Squat, Push-up
 
     fireEvent.click(gapButtons[1]) // the gap above Push-up, index 1
-    // Results only render once a term is submitted (Suggested/Favorites/Recent occupy the
-    // empty-term state) — the mocked useExerciseSearch ignores the term and always returns
-    // Face Pulls, so any submitted term surfaces it.
     fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'face' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Face Pulls' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Face Pulls/ }))
 
     const names = useSessionStore.getState().exercises.map((e) => e.exerciseName)
     expect(names).toEqual(['Squat', 'Face Pulls', 'Push-up'])
@@ -526,16 +507,12 @@ describe('WorkoutPage — drag sensors + insert-in-place', () => {
 
   it('the trailing "+ Add exercise" button still appends via addExercise', () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [{ id: 'ex-fp', name: 'Face Pulls', exerciseType: 'weighted', primaryMuscles: null, equipment: null }] })
+    useExerciseCatalog.mockReturnValue(testCatalog([{ id: 'ex-fp', name: 'Face Pulls', exerciseType: 'weighted' }]))
     renderAtWorkout()
 
     fireEvent.click(screen.getByRole('button', { name: '+ Add exercise' }))
-    // Results only render once a term is submitted (Suggested/Favorites/Recent occupy the
-    // empty-term state) — the mocked useExerciseSearch ignores the term and always returns
-    // Face Pulls, so any submitted term surfaces it.
     fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'face' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Face Pulls' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Face Pulls/ }))
 
     const names = useSessionStore.getState().exercises.map((e) => e.exerciseName)
     expect(names).toEqual(['Squat', 'Push-up', 'Face Pulls'])
@@ -757,24 +734,21 @@ describe('WorkoutPage — rpe/warmup threading and session timer/notes/bodyweigh
   })
 })
 
-const legPressResult: ExerciseListItem = { id: 'ex-lp', name: 'Leg Press', exerciseType: 'weighted', primaryMuscles: null, equipment: null }
+const legPressResult = { id: 'ex-lp', name: 'Leg Press', exerciseType: 'weighted' }
 
 /** Opens the replace sheet for exercise 0 (Squat) and clicks the "Leg Press" search result,
  *  which is how `ExercisePicker` invokes `onPick({ exerciseName, kind, exerciseId })` for a
- *  catalog swap (as opposed to a typed custom-name pick, which has no exerciseId). Results
- *  only render once a term is submitted (Suggested/Favorites/Recent occupy the empty-term
- *  state) — the mocked useExerciseSearch ignores the term, so any submitted term surfaces it. */
+ *  catalog swap (as opposed to a typed custom-name pick, which has no exerciseId). */
 function replaceExercise0WithLegPress() {
   fireEvent.click(screen.getByRole('button', { name: 'Replace Squat' }))
   fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'leg' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Leg Press' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Leg Press/ }))
 }
 
 describe('WorkoutPage — swap re-prefill (with race guard)', () => {
   it('prefills the swapped-in exercise from its last session once the fetch resolves', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [legPressResult] })
+    useExerciseCatalog.mockReturnValue(testCatalog([legPressResult]))
     fetchLastSetsByExercise.mockResolvedValue({
       'ex-lp': [
         { weight: 200, reps: 10 },
@@ -803,7 +777,7 @@ describe('WorkoutPage — swap re-prefill (with race guard)', () => {
 
   it('drops the prefill if the user edits a set before the fetch resolves (race guard)', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [legPressResult] })
+    useExerciseCatalog.mockReturnValue(testCatalog([legPressResult]))
     let resolveFetch!: (value: Record<string, { weight: number | null; reps: number | null }[]>) => void
     fetchLastSetsByExercise.mockReturnValue(new Promise((resolve) => { resolveFetch = resolve }))
     renderAtWorkout()
@@ -827,9 +801,9 @@ describe('WorkoutPage — swap re-prefill (with race guard)', () => {
 
   it('drops a stale fetch from an earlier swap when a second swap lands first (race guard keys on exerciseId, not the preserved slot id)', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    const exBResult: ExerciseListItem = { id: 'ex-b', name: 'Exercise B', exerciseType: 'weighted', primaryMuscles: null, equipment: null }
-    const exCResult: ExerciseListItem = { id: 'ex-c', name: 'Exercise C', exerciseType: 'weighted', primaryMuscles: null, equipment: null }
-    useExerciseSearch.mockReturnValue({ data: [exBResult, exCResult] })
+    const exBResult = { id: 'ex-b', name: 'Exercise B', exerciseType: 'weighted' }
+    const exCResult = { id: 'ex-c', name: 'Exercise C', exerciseType: 'weighted' }
+    useExerciseCatalog.mockReturnValue(testCatalog([exBResult, exCResult]))
 
     let resolveB!: (v: Record<string, { weight: number | null; reps: number | null }[]>) => void
     let resolveC!: (v: Record<string, { weight: number | null; reps: number | null }[]>) => void
@@ -840,20 +814,17 @@ describe('WorkoutPage — swap re-prefill (with race guard)', () => {
     })
     renderAtWorkout()
 
-    // Swap slot 0 to B — fetch₁ (for ex-b) starts and is left pending. Results only render
-    // once a term is submitted; the mocked useExerciseSearch ignores the term.
+    // Swap slot 0 to B — fetch₁ (for ex-b) starts and is left pending.
     fireEvent.click(screen.getByRole('button', { name: 'Replace Squat' }))
     fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'ex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Exercise B' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Exercise B/ }))
     expect(useSessionStore.getState().exercises[0].exerciseId).toBe('ex-b')
 
     // Before fetch₁ resolves, swap the same slot again to C — clears sets synchronously,
     // sets exerciseId to ex-c, and starts fetch₂ (for ex-c), also left pending.
     fireEvent.click(screen.getByRole('button', { name: 'Replace Exercise B' }))
     fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'ex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Exercise C' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Exercise C/ }))
     expect(useSessionStore.getState().exercises[0].exerciseId).toBe('ex-c')
     expect(useSessionStore.getState().exercises[0].sets.every((s) => s.weight == null)).toBe(true)
 
@@ -892,7 +863,7 @@ describe('WorkoutPage — swap re-prefill (with race guard)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Substitute Squat' }))
 
-    expect(screen.getByText('Suggested alternates')).toBeInTheDocument()
+    expect(screen.getByText('Instead of Squat')).toBeInTheDocument()
   })
 })
 
@@ -914,7 +885,7 @@ describe('WorkoutPage — permanent exercise swap', () => {
 
   it('does not write to the program when the "Change in my program" box is left unchecked', () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [legPressResult] })
+    useExerciseCatalog.mockReturnValue(testCatalog([legPressResult]))
     renderAtWorkout()
 
     replaceExercise0WithLegPress()
@@ -925,14 +896,13 @@ describe('WorkoutPage — permanent exercise swap', () => {
 
   it('repoints the program slot when the box is checked before picking', () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
-    useExerciseSearch.mockReturnValue({ data: [legPressResult] })
+    useExerciseCatalog.mockReturnValue(testCatalog([legPressResult]))
     renderAtWorkout()
 
     fireEvent.click(screen.getByRole('button', { name: 'Replace Squat' }))
     fireEvent.click(screen.getByRole('checkbox', { name: /Change in my program/i }))
     fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'leg' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Leg Press' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Leg Press/ }))
 
     // In-session swap still happens…
     expect(useSessionStore.getState().exercises[0].exerciseName).toBe('Leg Press')

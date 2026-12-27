@@ -3,11 +3,8 @@ import { renderHook, waitFor, act } from '@testing-library/react'
 import { createElement } from 'react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { useFavoriteExercises, useToggleFavorite } from './favoriteExercises'
-import type { ExerciseListItem } from './exerciseCatalog'
-
-const { resolveExerciseListItems } = vi.hoisted(() => ({ resolveExerciseListItems: vi.fn() }))
-vi.mock('./exerciseListItems', () => ({ resolveExerciseListItems }))
+import { isFavorite, useFavoriteIds, useToggleFavorite } from './favoriteExercises'
+import { testCatalog } from './testCatalog'
 
 const { from, deleteMock, insertMock } = vi.hoisted(() => ({
   from: vi.fn(),
@@ -19,8 +16,9 @@ vi.mock('./supabase', () => ({ getSupabase: () => ({ from }) }))
 const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn(() => ({ user: { id: 'user-1' } })) }))
 vi.mock('../lib/useAuth', () => ({ useAuth }))
 
-const squat: ExerciseListItem = { id: 'ex-squat', name: 'Squat', exerciseType: 'weighted', primaryMuscles: 'quadriceps', equipment: 'barbell' }
-const pullup: ExerciseListItem = { id: 'ex-pullup', name: 'Pull-up', exerciseType: 'bodyweight', primaryMuscles: null, equipment: null }
+const { items } = testCatalog([{ id: 'ex-squat', name: 'Squat' }, { id: 'ex-pullup', name: 'Pull-up' }, { id: 'ex-chin', name: 'Old Pull-up', canonicalId: 'ex-pullup' }])
+const squat = items.find(i => i.id === 'ex-squat')!
+const pullup = items.find(i => i.id === 'ex-pullup')!
 
 /** Chainable select().eq().order() builder resolving to { data, error }, with call
  *  recording so the query-shape test can assert the exact filter/order args. */
@@ -51,25 +49,23 @@ beforeEach(() => {
   from.mockReset()
   deleteMock.mockReset()
   insertMock.mockReset()
-  resolveExerciseListItems.mockReset()
   useAuth.mockReturnValue({ user: { id: 'user-1' } })
 })
 
-describe('useFavoriteExercises', () => {
+describe('useFavoriteIds', () => {
   it('is disabled (no fetch) when userId is undefined', () => {
-    const { result } = renderHook(() => useFavoriteExercises(undefined), { wrapper })
-    expect(result.current).toEqual({ items: [], ids: new Set() })
+    const { result } = renderHook(() => useFavoriteIds(undefined), { wrapper })
+    expect(result.current).toEqual([])
     expect(from).not.toHaveBeenCalled()
   })
 
-  it('queries favorite_exercises for the user ordered created_at desc, resolves the raw ids in that order, and returns { items, ids }', async () => {
+  it('queries favorite_exercises for the user newest first', async () => {
     const calls: { method: string; args: unknown[] }[] = []
     from.mockReturnValue(selectChain([{ exercise_id: 'ex-squat' }, { exercise_id: 'ex-pullup' }], calls))
-    resolveExerciseListItems.mockResolvedValue([squat, pullup])
 
-    const { result } = renderHook(() => useFavoriteExercises('user-1'), { wrapper })
+    const { result } = renderHook(() => useFavoriteIds('user-1'), { wrapper })
 
-    await waitFor(() => expect(result.current.items).toEqual([squat, pullup]))
+    await waitFor(() => expect(result.current).toEqual(['ex-squat', 'ex-pullup']))
 
     expect(from).toHaveBeenCalledWith('favorite_exercises')
     const selectCall = calls.find(c => c.method === 'select')
@@ -78,75 +74,73 @@ describe('useFavoriteExercises', () => {
     expect(selectCall?.args).toEqual(['exercise_id'])
     expect(eqCall?.args).toEqual(['user_id', 'user-1'])
     expect(orderCall?.args).toEqual(['created_at', { ascending: false }])
-    expect(resolveExerciseListItems).toHaveBeenCalledWith(['ex-squat', 'ex-pullup'], 'user-1')
-    expect(result.current.ids).toEqual(new Set(['ex-squat', 'ex-pullup']))
   })
 
   it('fetches under the exact query key [favorites, userId]', async () => {
     from.mockReturnValue(selectChain([], []))
-    resolveExerciseListItems.mockResolvedValue([])
     const { Wrapper, qc } = wrapperWithClient()
 
-    renderHook(() => useFavoriteExercises('user-1'), { wrapper: Wrapper })
+    renderHook(() => useFavoriteIds('user-1'), { wrapper: Wrapper })
 
     await waitFor(() => expect(qc.getQueryCache().find({ queryKey: ['favorites', 'user-1'] })).toBeDefined())
   })
 })
 
 describe('useToggleFavorite', () => {
-  function seedCache(qc: QueryClient, value: { items: ExerciseListItem[]; ids: Set<string> }) {
+  function seedCache(qc: QueryClient, value: string[]) {
     qc.setQueryData(['favorites', 'user-1'], value)
   }
 
-  it('optimistic add: appends the full item to items and adds its id to ids before the mutation resolves', async () => {
+  it('optimistic add: shows the star before the mutation resolves', async () => {
     from.mockImplementation(() => ({ insert: insertMock.mockReturnValue(Promise.resolve({ error: null })) }))
     const { Wrapper, qc } = wrapperWithClient()
-    seedCache(qc, { items: [squat], ids: new Set(['ex-squat']) })
+    seedCache(qc, ['ex-squat'])
 
     const { result } = renderHook(() => useToggleFavorite(), { wrapper: Wrapper })
 
     act(() => { result.current.mutate({ item: pullup, isFavorited: false }) })
 
     // Optimistic write lands in onMutate (after awaiting cancelQueries), before the mutation
-    // settles. No useFavoriteExercises observer is mounted, so onSettled's invalidate won't
+    // settles. No useFavoriteIds observer is mounted, so onSettled's invalidate won't
     // trigger a real refetch and the optimistic value stays stable for waitFor to observe.
     await waitFor(() => {
-      const optimistic = qc.getQueryData<{ items: ExerciseListItem[]; ids: Set<string> }>(['favorites', 'user-1'])
-      expect(optimistic?.items).toEqual([squat, pullup])
-      expect(optimistic?.ids.has('ex-pullup')).toBe(true)
+      const optimistic = qc.getQueryData<string[]>(['favorites', 'user-1'])
+      expect(optimistic).toEqual(['ex-pullup', 'ex-squat'])
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(insertMock).toHaveBeenCalledWith({ user_id: 'user-1', exercise_id: 'ex-pullup' })
   })
 
-  it('optimistic remove: filters the item out of items and deletes its id from ids before the mutation resolves', async () => {
-    const eqChain = { eq: vi.fn() }
+  it('optimistic remove: also removes a star set on an entry merged into it since', async () => {
+    const eqChain = { eq: vi.fn(), in: vi.fn() }
     eqChain.eq.mockImplementation(() => eqChain)
+    eqChain.in.mockImplementation(() => eqChain)
+    expect(isFavorite(pullup, ['ex-chin'])).toBe(true)
     from.mockImplementation(() => ({ delete: deleteMock.mockReturnValue(eqChain) }))
     ;(eqChain as unknown as { then: unknown }).then = (resolve: (v: { error: null }) => unknown) =>
       Promise.resolve({ error: null }).then(resolve)
 
     const { Wrapper, qc } = wrapperWithClient()
-    seedCache(qc, { items: [squat, pullup], ids: new Set(['ex-squat', 'ex-pullup']) })
+    seedCache(qc, ['ex-squat', 'ex-chin'])
 
     const { result } = renderHook(() => useToggleFavorite(), { wrapper: Wrapper })
 
-    act(() => { result.current.mutate({ item: squat, isFavorited: true }) })
+    act(() => { result.current.mutate({ item: pullup, isFavorited: true }) })
 
     await waitFor(() => {
-      const optimistic = qc.getQueryData<{ items: ExerciseListItem[]; ids: Set<string> }>(['favorites', 'user-1'])
-      expect(optimistic?.items).toEqual([pullup])
-      expect(optimistic?.ids.has('ex-squat')).toBe(false)
+      const optimistic = qc.getQueryData<string[]>(['favorites', 'user-1'])
+      expect(optimistic).toEqual(['ex-squat'])
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(eqChain.in).toHaveBeenCalledWith('exercise_id', ['ex-pullup', 'ex-chin'])
   })
 
   it('onError rolls back to the pre-mutation snapshot', async () => {
     from.mockImplementation(() => ({ insert: vi.fn().mockReturnValue(Promise.resolve({ error: new Error('boom') })) }))
     const { Wrapper, qc } = wrapperWithClient()
-    seedCache(qc, { items: [squat], ids: new Set(['ex-squat']) })
+    seedCache(qc, ['ex-squat'])
 
     const { result } = renderHook(() => useToggleFavorite(), { wrapper: Wrapper })
 
@@ -154,8 +148,8 @@ describe('useToggleFavorite', () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
 
-    const rolledBack = qc.getQueryData<{ items: ExerciseListItem[]; ids: Set<string> }>(['favorites', 'user-1'])
-    expect(rolledBack).toEqual({ items: [squat], ids: new Set(['ex-squat']) })
+    const rolledBack = qc.getQueryData<string[]>(['favorites', 'user-1'])
+    expect(rolledBack).toEqual(['ex-squat'])
   })
 
   it('onError clears the cache entry (rather than leaving the optimistic value) when there was no prior cache value', async () => {
@@ -175,7 +169,7 @@ describe('useToggleFavorite', () => {
   it('onSettled invalidates [favorites, userId]', async () => {
     from.mockImplementation(() => ({ insert: vi.fn().mockReturnValue(Promise.resolve({ error: null })) }))
     const { Wrapper, qc } = wrapperWithClient()
-    seedCache(qc, { items: [], ids: new Set() })
+    seedCache(qc, [])
     const invalidateSpy = vi.spyOn(qc, 'invalidateQueries')
 
     const { result } = renderHook(() => useToggleFavorite(), { wrapper: Wrapper })

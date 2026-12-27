@@ -7,6 +7,7 @@ import { formatDay, formatDuration, toDisplayWeight, type ExerciseProgress } fro
 import { useAuth } from '../../lib/useAuth'
 import { usePrefs } from '../settings/usePrefs'
 import { LiftCard } from './LiftCard'
+import { MergeExercise } from './MergeExercise'
 import { BestBadge } from './NewBest'
 import { measureLabel, setText, unitScale, valueText, weightText } from './progressFormat'
 
@@ -105,6 +106,8 @@ function Detail({ e, training }: { e: ExerciseProgress; training: Training }) {
           {sessions.length > SHOWN ? <p className="pt-2 text-xs text-muted">The latest {SHOWN}. Older ones are in History.</p> : null}
         </Card>
       </section>
+
+      <MergeExercise key={e.key} e={e} />
     </div>
   )
 }

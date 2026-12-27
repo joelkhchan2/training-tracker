@@ -1,13 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { localDateString } from '../../domain'
+import { testCatalog } from '../../data/testCatalog'
+import { exerciseUsage, localDateString } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
 import { ExercisePage } from './ExercisePage'
 import { ProgressPage } from './ProgressPage'
 
-const { useGameData } = vi.hoisted(() => ({ useGameData: vi.fn() }))
+const { useGameData, mergeMutate } = vi.hoisted(() => ({ useGameData: vi.fn(), mergeMutate: vi.fn() }))
 vi.mock('../../data/game', () => ({ useGameData }))
+vi.mock('../../data/exerciseCatalog', () => ({
+  useExerciseCatalog: () => testCatalog([{ id: 'sq', name: 'Squat' }, { id: 'bp', name: 'Bench Press' }, { id: 'mbp', name: 'Barbell Bench Press' }], exerciseUsage(DATA, localDateString(new Date()))),
+}))
+vi.mock('../../data/favoriteExercises', () => ({ useFavoriteIds: () => [], isFavorite: () => false, useToggleFavorite: () => ({ mutate: vi.fn() }) }))
+vi.mock('../../data/mergeExercises', () => ({ useMergeExercises: () => ({ mutate: mergeMutate, isPending: false, isError: false, reset: vi.fn() }) }))
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 
 const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return localDateString(d) }
@@ -113,6 +119,16 @@ describe('ProgressPage', () => {
 })
 
 describe('ExercisePage', () => {
+  it('merges into another exercise only after a confirmation that says what moves', () => {
+    show('/progress/exercise/squat')
+    fireEvent.click(screen.getByRole('button', { name: 'Merge into another exercise' }))
+    fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: 'barbell bench' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /^Bench Press/ })[0])
+    expect(screen.getByRole('group', { name: 'Confirm merge' })).toHaveTextContent('Move 2 sessions of Squat into Bench Press?')
+    expect(mergeMutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }))
+    expect(mergeMutate.mock.calls[0][0]).toMatchObject({ from: { id: 'sq' }, into: { id: 'bp' } })
+  })
   it('shows the trend, records and sessions, and reads points with the arrow keys', () => {
     show('/progress')
     fireEvent.click(screen.getByRole('button', { name: /^Squat/ }))

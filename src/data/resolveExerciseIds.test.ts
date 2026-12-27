@@ -15,7 +15,7 @@ const { getSupabase, __setSupabase } = vi.hoisted(() => {
 vi.mock('./supabase', () => ({ getSupabase }))
 
 /** Mirrors the subset of the supabase-js query builder resolveExerciseIds touches:
- *  select(...).or(...) for the catalog read, insert(...).select(...).single() for
+ *  select(...).eq(...).or(...).order(...).range(...) for the catalog read, insert(...).select(...).single() for
  *  minting a custom row. `queryCalls`, if passed, records the catalog `.select()`
  *  columns so tests can assert `canonical_id` is actually requested (the real bug
  *  this guards against: forgetting to widen the select means followCanonical()
@@ -33,7 +33,7 @@ function makeSupabase(
         select: (cols: string) => {
           if (queryCalls) queryCalls.select = cols
           return {
-            or: () => Promise.resolve({ data: existingRows, error: null }),
+            eq: () => ({ or: () => ({ order: () => ({ range: () => Promise.resolve({ data: existingRows, error: null }) }) }) }),
           }
         },
         insert: (row: unknown) => {

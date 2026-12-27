@@ -230,6 +230,7 @@ export function useActivateProgram() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
     },
   })
 }
@@ -417,6 +418,7 @@ export function useActivateDbProgram() {
     },
     onSuccess: ({ userId }) => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
     },
   })
