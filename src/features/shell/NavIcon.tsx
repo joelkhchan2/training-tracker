@@ -8,9 +8,10 @@ const PATHS: Record<NavIconName, string> = {
   strength: 'M3 9.5v5M6 7v10M18 7v10M21 9.5v5M6 12h12',
   climbing: 'M3 20 10 7l4 7 2.5-4L21 20zM10 7V3l4 1.5-4 1.5',
   cardio: 'M3 12h4l2.5-6 4 12 2.5-6h5',
+  quickSet: 'M13 3 5 13.5h6L10 21l9-11h-6.5z',
   homeWorkout: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M8.5 15h7M8.5 13v4M15.5 13v4',
 }
-export type NavIconName = 'home' | 'hero' | 'history' | 'progress' | 'programs' | 'settings' | 'strength' | 'climbing' | 'cardio' | 'homeWorkout'
+export type NavIconName = 'home' | 'hero' | 'history' | 'progress' | 'programs' | 'settings' | 'strength' | 'climbing' | 'cardio' | 'homeWorkout' | 'quickSet'
 
 /** Line icons for the tab bar, the Log menu and History. Decorative: always next to a text label. */
 export function NavIcon({ name, size = 22, className }: { name: NavIconName; size?: number; className?: string }) {

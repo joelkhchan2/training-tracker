@@ -22,6 +22,7 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { CardioLogPage } from './features/cardio/CardioLogPage'
 import { ClimbingLogPage } from './features/climbing/ClimbingLogPage'
 import { HomeWorkoutPage } from './features/homeWorkout/HomeWorkoutPage'
+import { QuickSetPage } from './features/quickSet/QuickSetPage'
 import { HeroPage } from './features/game/HeroPage'
 
 function Protected({ children }: { children: ReactNode }) {
@@ -80,6 +81,7 @@ export function AppRoutes() {
       <Route path="/programs/:id/edit" element={<Protected><BuilderPage /></Protected>} />
       <Route path="/cardio/new" element={<Protected><CardioLogPage /></Protected>} />
       <Route path="/climbing/new" element={<Protected><ClimbingLogPage /></Protected>} />
+      <Route path="/quick-set" element={<Protected><QuickSetPage /></Protected>} />
       <Route path="/home-workout" element={<Protected><HomeWorkoutPage /></Protected>} />
       <Route path="/history/:sessionId" element={<Protected><SessionDetailPage /></Protected>} />
       <Route path="/progress/exercise/:key" element={<Protected><ExercisePage /></Protected>} />

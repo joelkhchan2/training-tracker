@@ -127,6 +127,9 @@ export const RULESET_V2: Ruleset = {
   energy: { perSession: 6, perQuest: 1, cap: 30 },
 }
 
+/** Working sets that make a day's quick sets count as a session. Not versioned: changing it re-scores the past. */
+export const QUICK_SESSION_MIN_SETS = 5
+
 export const RULESETS: readonly Ruleset[] = [RULESET_V1, RULESET_V2]
 
 /** The ruleset in force on a local date (latest effectiveFrom <= date). */

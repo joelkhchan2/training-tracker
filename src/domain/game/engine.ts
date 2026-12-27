@@ -2,7 +2,7 @@ import { epley1RM, round1 } from '../oneRepMax'
 import { newProblemShare, parseVGrade } from '../climbing'
 import { strengthLevel } from '../strengthStandards'
 import { muscleGroupFor } from '../volume'
-import { HOME_WORKOUT_SESSION_TYPE } from '../presets/homeWorkout'
+import { HOME_WORKOUT_SESSION_TYPE, QUICK_SETS_SESSION_TYPE } from '../presets/homeWorkout'
 import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievements'
 import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
 import { bodyweightKey, cardioClass, holdKey, hangingCoreKey, isLoadedHang, liftKey, type LiftKey } from './classify'
@@ -10,7 +10,7 @@ import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } fro
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
 import { currentEquipped, gpMultiplier, makeBonusTimeline, pityStatus, sumBonuses, xpMultiplier, type Bonuses, type PityStatus, type XpCategory } from './loot'
 import { rollD20, seededRng } from './rng'
-import { rulesFor, type Ruleset } from './rules'
+import { QUICK_SESSION_MIN_SETS, rulesFor, type Ruleset } from './rules'
 import { computeStats, type CharacterStats } from './stats'
 import { sanitizeInput } from './sanitize'
 import { assignWeeklyQuests, type AssignedQuest, type WeekCounter, type WeeklyQuestKey } from './weekly'
@@ -138,6 +138,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
     return true
   }
   const sessions = input.sessions.filter(isMeaningful)
+  // A few sets added on their own earn XP per set and count for quests, records and volume, but they are
+  // not a session: no bonus, energy or place in the weekly goal, and the day still counts as rest.
+  const loose = new Set(sessions.filter(s => s.sessionType === QUICK_SETS_SESSION_TYPE && s.discipline === 'strength'
+    && (setsBySession.get(s.id) ?? []).filter(isWorkingSet).length < QUICK_SESSION_MIN_SETS).map(s => s.id))
 
   // ---- daily quest completions: explicit taps + auto-detection, earliest per (date, key)
   const questAt = new Map<string, { at: string; source: 'tap' | 'auto' }>()
@@ -179,7 +183,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   // Day-end markers (for rest days), only for days before today in weeks that have sessions:
   // an idle week earns nothing, and a typo'd year never makes the replay walk centuries. Whether a
   // day was a rest day is decided from session DATES, never from event order.
-  const sessionDates = new Set(sessions.map(s => s.date))
+  const sessionDates = new Set(sessions.filter(s => !loose.has(s.id)).map(s => s.date))
   const activeWeeks = new Set([...sessionDates].map(weekStart))
   for (const w of activeWeeks) for (let i = 0; i < 7; i++) {
     const d = addDays(w, i)
@@ -401,7 +405,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
    *  evening gym session, and logging more never earns less. */
   const sameDayRank = new Map<string, number>()
   {
-    const size = (s: GameSession) => s.discipline === 'strength'
+    // Quick sets always give way to a real session.
+    const size = (s: GameSession) => s.sessionType === QUICK_SETS_SESSION_TYPE ? -1 : s.discipline === 'strength'
       ? Math.min((setsBySession.get(s.id) ?? []).filter(isWorkingSet).length, s.sessionType === HOME_WORKOUT_SESSION_TYPE ? rulesFor(s.date).xp.homeSetCap : rulesFor(s.date).xp.strengthSetCap)
       : s.discipline === 'climbing' ? (climbsBySession.get(s.id) ?? []).reduce((n, c) => n + Math.max(c.attempts, c.count), 0)
       : (cardioBySession.get(s.id) ?? []).reduce((n, c) => n + (c.durationMinutes ?? (c.distanceKm ?? 0) * rulesFor(s.date).xp.minutesPerKmFallback), 0) || (s.durationMinutes ?? 0)
@@ -533,8 +538,11 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const at = ev.at
     const r = rulesFor(s.date)
     const disc = s.discipline
-    add('sessions.total', 1)
-    add(`sessions.${disc}`, 1)
+    const whole = !loose.has(s.id)
+    if (whole) {
+      add('sessions.total', 1)
+      add(`sessions.${disc}`, 1)
+    }
     const isHome = s.sessionType === HOME_WORKOUT_SESSION_TYPE
     if (isHome) add('sessions.home', 1)
     // Same-day repeat sessions of one discipline earn less, energy included.
@@ -543,18 +551,18 @@ export function computeGame(raw: GameInput): GameSnapshot {
       const fE = r.xp.sameDaySessionFactors[Math.min(nthE, r.xp.sameDaySessionFactors.length - 1)]
       // Banked when it was SAVED: a session logged late must not be lost to a bank that was full
       // on the day it happened and has been spent since.
-      if (fE > 0 && inGame) energyEarn.push({ at: s.savedAt && s.savedAt > at ? s.savedAt : at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
+      if (fE > 0 && inGame && whole) energyEarn.push({ at: s.savedAt && s.savedAt > at ? s.savedAt : at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
     }
-    const md = s.date.slice(5)
+    const md = whole ? s.date.slice(5) : ''
     if (md === '12-25') add('special.christmas', 1)
     if (md === '01-01') add('special.newyear', 1)
     if (md === '10-31') add('special.halloween', 1)
     if (md === '02-29') add('special.leapday', 1)
-    if (isFriday13(s.date)) add('special.friday13', 1)
+    if (whole && isFriday13(s.date)) add('special.friday13', 1)
 
     const dd = dayDisc.get(s.date) ?? new Set<string>()
     const ddBefore = dd.size
-    dd.add(disc)
+    if (whole) dd.add(disc)
     dayDisc.set(s.date, dd)
     if (ddBefore === 1 && dd.size === 2) add('days.multiDiscipline', 1)
 
@@ -563,22 +571,22 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const tri = (x: Set<string>) => ['strength', 'climbing', 'cardio'].every(d => x.has(d))
     const triBefore = tri(wk.disciplines)
     const discBefore = wk.disciplines.size
-    if (inGame) wk.disciplines.add(disc)
+    if (inGame && whole) wk.disciplines.add(disc)
     if (!triBefore && tri(wk.disciplines)) add('weeks.allThree', 1)
 
     // Comeback after a lapse (a welcome, not a punishment) and fresh start on a new month.
-    if (lastSessionDate && daysBetween(lastSessionDate, s.date) >= r.xp.comebackGapDays) {
+    if (whole && lastSessionDate && daysBetween(lastSessionDate, s.date) >= r.xp.comebackGapDays) {
       add('comebacks', 1)
       award(at, r.xp.comeback, 0, 'other', `Welcome back after ${daysBetween(lastSessionDate, s.date)} days`, 'bonus', `comeback:${s.id}`)
     }
-    if (inGame && !firstInGameDone) {
+    if (whole && inGame && !firstInGameDone) {
       firstInGameDone = true
       if (state.gameStart) award(at, r.xp.freshStart * 2, 0, 'other', 'New game: first session', 'bonus', 'fresh:new-game')
       else award(at, r.xp.freshStart, 0, 'other', `Fresh start: first session of ${s.date.slice(0, 7)}`, 'bonus', `fresh:${s.date.slice(0, 7)}`)
-    } else if (!lastSessionDate || lastSessionDate.slice(0, 7) !== s.date.slice(0, 7)) {
+    } else if (whole && (!lastSessionDate || lastSessionDate.slice(0, 7) !== s.date.slice(0, 7))) {
       if (!lastSessionDate || s.date > lastSessionDate) award(at, r.xp.freshStart, 0, 'other', `Fresh start: first session of ${s.date.slice(0, 7)}`, 'bonus', `fresh:${s.date.slice(0, 7)}`)
     }
-    if (!lastSessionDate || s.date > lastSessionDate) lastSessionDate = s.date
+    if (whole && (!lastSessionDate || s.date > lastSessionDate)) lastSessionDate = s.date
 
     // Repeat sessions of the same discipline on the same day earn less (no reward for splitting).
     const nth = sameDayRank.get(s.id) ?? 0
@@ -650,7 +658,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         }
       }
       const cap = isHome ? r.xp.homeSetCap : r.xp.strengthSetCap
-      award(at, Math.round((Math.min(sets.length, cap) * r.xp.strengthPerSet + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'strength', sessionLabel(`${s.sessionType || 'Strength'} session`), 'session', `session:${s.id}`)
+      award(at, Math.round((Math.min(sets.length, cap) * r.xp.strengthPerSet + (whole ? r.xp.sessionBonus : 0)) * f), whole ? Math.round(r.gp.session * f) : 0, 'strength', sessionLabel(whole ? `${s.sessionType || 'Strength'} session` : 'Quick sets'), 'session', `session:${s.id}`)
 
       for (const name of [...sessBest.keys()].sort()) {
         const b = sessBest.get(name) as { e1rm: number; reps: number; dur: number }
@@ -738,6 +746,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
     } else {
       award(at, Math.round(r.xp.sessionBonus * f), Math.round(r.gp.session * f), 'other', sessionLabel(`${s.sessionType || 'Session'}`), 'session', `session:${s.id}`)
     }
+
+    if (!whole) { checkAchievements(at); continue }
 
     // monthly challenge
     const month = s.date.slice(0, 7)
