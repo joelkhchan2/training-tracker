@@ -107,7 +107,7 @@ export async function fetchLastSetsByExercise(
 /** Pure: prefill each prescribed set from the same-index set of that exercise's last session,
  *  matched by NAME. What carries over depends on how the exercise loads:
  *   - Weighted (last set had a weight): fill the missing load; the prescribed reps stay the target.
- *   - Bodyweight (last set had NO weight): reps ARE the progression, so carry last session's reps —
+ *   - Bodyweight (slot has no prescribed load and last set had none): reps ARE the progression, so carry last session's reps —
  *     overriding any prescribed rep count, which for bodyweight is only a soft target.
  *   - Timed (last set had a duration): the hold IS the progression, so carry last session's
  *     duration, overriding the prescribed hold (also a soft target). Runs independently so a
@@ -127,9 +127,9 @@ export function applyAutofill(
         const l = last[i]
         if (!l) return s
         let next = s
-        if (empty(s.weight) && l.weight != null) {
-          next = { ...next, weight: l.weight } // weighted: carry last load, keep prescribed reps
-        } else if (l.weight == null && l.reps != null) {
+        if (empty(s.weight) && !empty(l.weight)) {
+          next = { ...next, weight: l.weight as number } // weighted: carry last load, keep prescribed reps
+        } else if (s.weight == null && empty(l.weight) && l.reps != null) {
           next = { ...next, reps: l.reps } // bodyweight: reps are the load — carry them (override target)
         }
         if (l.durationSeconds != null) {

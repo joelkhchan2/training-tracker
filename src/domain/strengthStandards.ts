@@ -8,6 +8,12 @@ const LEVELS = ['Beginner', 'Novice', 'Intermediate', 'Advanced', 'Elite']
 
 export interface StrengthResult { level: string; ratio: number; nextLevel: string | null; nextWeight: number | null }
 
+/** Body-weight ratios for Beginner..Elite, or null for a lift without standards. */
+export function strengthRatios(lift: string): number[] | null {
+  const table = STANDARDS[lift]
+  return table ? LEVELS.map(l => table[l]) : null
+}
+
 export function strengthLevel(e1rm: number, bodyWeight: number, lift: string): StrengthResult | null {
   const table = STANDARDS[lift]
   if (!table || !e1rm || !bodyWeight) return null

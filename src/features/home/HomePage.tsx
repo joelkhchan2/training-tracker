@@ -11,6 +11,7 @@ import { useSessionStore } from '../workout/sessionStore'
 import { formatSetsHint } from './formatSetsHint'
 import { usePrefs } from '../settings/usePrefs'
 import { useAdvanceCursor, useSetCursorDay } from '../../data/cursorActions'
+import { ResumeCard } from './ResumeCard'
 import { HeroHomeCard } from '../game/HeroHomeCard'
 import { GameErrorBoundary } from '../game/GameErrorBoundary'
 
@@ -19,11 +20,12 @@ export function HomePage() {
   const nav = useNavigate()
   const startFromPrescription = useSessionStore(s => s.startFromPrescription)
   const { loading, hasProgram, dayName, dayIndex, label, prescription, discipline, target } = useTodaysPrescription()
-  const { data: bundle } = useActiveWorkout(user?.id)
+  const { data: bundle, isError: loadFailed, refetch } = useActiveWorkout(user?.id)
   const weightUnit = usePrefs(s => s.weightUnit)
   const [starting, setStarting] = useState(false)
   const advanceCursorMut = useAdvanceCursor()
   const setCursorDayMut = useSetCursorDay()
+  const [confirmingSkip, setConfirmingSkip] = useState(false)
   const [picking, setPicking] = useState(false)
 
   // An in-progress session persisted in the store (survives navigating away and app restarts).
@@ -31,12 +33,7 @@ export function HomePage() {
   // silently wipe logged-but-unsaved inputs.
   const sessionStatus = useSessionStore(s => s.status)
   const sessionExercises = useSessionStore(s => s.exercises)
-  const sessionDayName = useSessionStore(s => s.dayName)
   const hasActiveSession = sessionStatus === 'active' && sessionExercises.length > 0
-  const enteredSetCount = sessionExercises.reduce(
-    (n, ex) => n + ex.sets.filter(s => s.done || s.weight != null || s.reps != null || s.durationSeconds != null).length,
-    0,
-  )
   const [confirmingStartNew, setConfirmingStartNew] = useState(false)
 
   const signOutLink = (
@@ -49,7 +46,7 @@ export function HomePage() {
     setStarting(true)
     const clientId = crypto.randomUUID()
     const startedAt = new Date().toISOString()
-    const meta = { sessionType: dayName, dayName, dayIndex, clientId, startedAt }
+    const meta = { sessionType: dayName, dayName, dayIndex, clientId, startedAt, programId: bundle?.programId, cursor: bundle?.cursor }
     try {
       let toStart = prescription
       if (bundle && user) {
@@ -86,9 +83,27 @@ export function HomePage() {
     )
   }
 
+  // A failed read is not an empty account.
+  if (loadFailed && !bundle) {
+    return (
+      <AppShell title="Home" right={signOutLink}>
+        <div className="space-y-4">
+          <ResumeCard />
+          <Card className="space-y-3">
+            <p role="alert" className="text-text">Could not load your program. Check your signal.</p>
+            <Button fullWidth onClick={() => void refetch()}>Try again</Button>
+          </Card>
+        </div>
+      </AppShell>
+    )
+  }
+
   if (!hasProgram) {
     return (
       <AppShell title="Home" right={signOutLink}>
+        <div className="space-y-4">
+        <GameErrorBoundary compact><HeroHomeCard /></GameErrorBoundary>
+        <ResumeCard />
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold text-text">No active program yet</h2>
           <p className="text-sm text-muted">Pick a program to get started.</p>
@@ -96,6 +111,7 @@ export function HomePage() {
             Choose a program
           </Button>
         </Card>
+        </div>
       </AppShell>
     )
   }
@@ -111,20 +127,7 @@ export function HomePage() {
           </Button>
         </div>
 
-        {hasActiveSession ? (
-          <Card className="space-y-3 border-accent">
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold text-text">Workout in progress</h2>
-              <p className="text-sm text-muted">
-                {sessionDayName || 'Workout'}
-                {enteredSetCount > 0 ? ` · ${enteredSetCount} set${enteredSetCount === 1 ? '' : 's'} entered` : ''}
-              </p>
-            </div>
-            <Button fullWidth onClick={() => nav('/workout')}>
-              Resume workout
-            </Button>
-          </Card>
-        ) : null}
+        <ResumeCard />
 
         {discipline === 'strength' ? (
           <>
@@ -182,10 +185,16 @@ export function HomePage() {
         {bundle ? (
           <div className="space-y-2 border-t border-border pt-4">
             <div className="flex gap-2">
-              <Button variant="secondary" fullWidth onClick={() => advanceCursorMut.mutate({ program: bundle.program, cursor: bundle.cursor, trainingMaxes: bundle.trainingMaxes })} disabled={advanceCursorMut.isPending}>
-                Skip day
-              </Button>
-              <Button variant="secondary" fullWidth onClick={() => setPicking(v => !v)}>
+              {confirmingSkip ? (
+                <Button variant="secondary" fullWidth onClick={() => { setConfirmingSkip(false); advanceCursorMut.mutate({ program: bundle.program, cursor: bundle.cursor, trainingMaxes: bundle.trainingMaxes }) }} disabled={advanceCursorMut.isPending}>
+                  Tap again to skip
+                </Button>
+              ) : (
+                <Button variant="secondary" fullWidth className="h-auto min-h-12 py-1" onClick={() => setConfirmingSkip(true)}>
+                  Skip day
+                </Button>
+              )}
+              <Button variant="secondary" fullWidth className="h-auto min-h-12 py-1" onClick={() => setPicking(v => !v)}>
                 Do a different day
               </Button>
             </div>
@@ -198,7 +207,7 @@ export function HomePage() {
                     fullWidth
                     onClick={() => { setCursorDayMut.mutate({ cursor: bundle.cursor, dayIndex: i }); setPicking(false) }}
                   >
-                    {d.name}
+                    {i + 1}. {d.name}{d.target ? ` · ${d.target}` : ''}{i === bundle.cursor.dayIndex ? ' (today)' : ''}
                   </Button>
                 ))}
               </Card>

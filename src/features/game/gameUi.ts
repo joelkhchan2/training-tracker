@@ -60,8 +60,13 @@ export function formatDate(iso: string): string {
 }
 
 export function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : 'Something went wrong.'
+  // Supabase errors are plain objects with a message, not Error instances.
+  const msg = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message
+  if (typeof msg !== 'string' || msg === '') return 'Something went wrong. Try again.'
+  return /failed to fetch|networkerror|load failed/i.test(msg) ? 'No connection. Nothing was changed; try again when you have signal.' : msg
 }
+
+export const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 export type HeroTab = 'character' | 'quests' | 'arena' | 'achievements' | 'bag' | 'shop'
 export const HERO_TABS: { id: HeroTab; label: string }[] = [

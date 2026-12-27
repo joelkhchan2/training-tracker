@@ -12,7 +12,7 @@ const CONSUMABLE_BASE: Record<ConsumableOffer['kind'], { label: string; desc: st
   reroll_token: { label: 'Reroll Token', desc: 'Reroll the shop, or reforge an item\'s bonuses.', price: 40 },
   enchant_scroll: { label: 'Enchant Scroll', desc: 'Add or replace an enchantment on an item.', price: 75 },
   streak_freeze: { label: 'Streak Freeze', desc: 'Automatically covers one missed week of your weekly streak.', price: 120 },
-  chest: { label: 'Mystery Chest', desc: 'A chest with a normal d20 roll.', price: 150 },
+  chest: { label: 'Mystery Chest', desc: 'A chest with a normal d20 roll.', price: 300 },
 }
 
 export function discounted(price: number, discountPct: number): number {
@@ -23,7 +23,7 @@ export function discounted(price: number, discountPct: number): number {
  *  so buy-open-sell can never be a GP pump. */
 export function consumableOffers(discountPct: number, level = 1): ConsumableOffer[] {
   return (Object.keys(CONSUMABLE_BASE) as ConsumableOffer['kind'][]).map(kind => {
-    const base = CONSUMABLE_BASE[kind].price + (kind === 'chest' ? 2 * level : 0)
+    const base = CONSUMABLE_BASE[kind].price + (kind === 'chest' ? 5 * level : 0)
     return { kind, ...CONSUMABLE_BASE[kind], price: discounted(base, discountPct) }
   })
 }

@@ -112,6 +112,7 @@ export function BuilderPage() {
   const [ready, setReady] = useState(!isEdit)
   const [validationErrors, setValidationErrors] = useState<string[]>([])
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [pickingForDay, setPickingForDay] = useState<number | null>(null)
 
   const saveProgram = useSaveProgram()
@@ -129,8 +130,11 @@ export function BuilderPage() {
       })
       .catch((err: unknown) => {
         if (!active) return
-        setErrorMsg(err instanceof Error ? err.message : 'Could not load this program.')
-        setReady(true)
+        // Never fall through to the form: saving it would replace the whole program with what is
+        // on screen (nothing).
+        setLoadError(err instanceof Error && err.message.startsWith('programRowsToDraft')
+          ? 'This program uses percentages, AMRAP sets or timed holds, which the builder cannot edit yet. Nothing was changed.'
+          : 'Could not load this program. Check your signal and try again.')
       })
     return () => {
       active = false
@@ -273,6 +277,17 @@ export function BuilderPage() {
     }
   }
 
+  if (loadError) {
+    return (
+      <AppShell title="Edit Program" onBack={() => navigate('/programs')}>
+        <Card className="space-y-3">
+          <p role="alert" className="text-text">{loadError}</p>
+          <Button fullWidth onClick={() => navigate('/programs')}>Back to programs</Button>
+        </Card>
+      </AppShell>
+    )
+  }
+
   if (!ready) {
     return (
       <AppShell title="Edit Program">
@@ -356,7 +371,10 @@ export function BuilderPage() {
                                 label="Reps"
                                 value={set.reps}
                                 onChange={(reps) => updateSetReps(dayIdx, exIdx, setIdx, reps)}
-                                className="flex-1"
+                                hideSteppers
+                                integer
+                                inputClassName="text-xl font-bold"
+                                className="min-w-0 flex-1"
                               />
                               {ex.kind === 'strength' ? (
                                 <WeightField
@@ -364,7 +382,9 @@ export function BuilderPage() {
                                   valueLb={set.weight ?? 0}
                                   onChangeLb={(weight) => updateSetWeight(dayIdx, exIdx, setIdx, weight)}
                                   stepLb={5}
-                                  className="flex-1"
+                                  hideSteppers
+                                  inputClassName="text-xl font-bold"
+                                  className="min-w-0 flex-1"
                                 />
                               ) : null}
                               <Button
@@ -373,7 +393,7 @@ export function BuilderPage() {
                                 aria-label={`Remove set ${setIdx + 1}`}
                                 onClick={() => removeSet(dayIdx, exIdx, setIdx)}
                               >
-                                Remove set
+                                ✕
                               </Button>
                             </div>
                           ))}

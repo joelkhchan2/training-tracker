@@ -57,13 +57,18 @@ describe('inferInputType', () => {
 })
 
 describe('shapeSetForSave', () => {
-  it('weighted: shapes weight+reps, nulling duration; defaults an untyped weight to 0', () => {
+  it('weighted: shapes weight+reps, nulling duration; no added load is null, not 0', () => {
     expect(shapeSetForSave('weighted', { weight: 135, reps: 5, durationSeconds: null })).toEqual({
       weight: 135, reps: 5, durationSeconds: null,
     })
     expect(shapeSetForSave('weighted', { weight: null, reps: 10, durationSeconds: null })).toEqual({
-      weight: 0, reps: 10, durationSeconds: null,
+      weight: null, reps: 10, durationSeconds: null,
     })
+  })
+  it('drops an untouched 0-rep or 0-second set', () => {
+    expect(shapeSetForSave('weighted', { weight: 135, reps: 0, durationSeconds: null })).toBeNull()
+    expect(shapeSetForSave('bodyweight', { weight: null, reps: 0, durationSeconds: null })).toBeNull()
+    expect(shapeSetForSave('timed', { weight: null, reps: null, durationSeconds: 0 })).toBeNull()
   })
   it('weighted: drops the set (returns null) when reps is untyped', () => {
     expect(shapeSetForSave('weighted', { weight: 135, reps: null, durationSeconds: null })).toBeNull()
@@ -84,12 +89,12 @@ describe('shapeSetForSave', () => {
   it('timed: drops the set when duration is untyped (never fabricates a zero-weight/zero-rep row)', () => {
     expect(shapeSetForSave('timed', { weight: null, reps: null, durationSeconds: null })).toBeNull()
   })
-  it('weighted_time: shapes weight+duration, reps forced null; defaults an untyped weight to 0', () => {
+  it('weighted_time: shapes weight+duration, reps forced null; no added load is null', () => {
     expect(shapeSetForSave('weighted_time', { weight: 45, reps: 999, durationSeconds: 30 })).toEqual({
       weight: 45, reps: null, durationSeconds: 30,
     })
     expect(shapeSetForSave('weighted_time', { weight: null, reps: null, durationSeconds: 30 })).toEqual({
-      weight: 0, reps: null, durationSeconds: 30,
+      weight: null, reps: null, durationSeconds: 30,
     })
   })
   it('weighted_time: drops the set when duration is untyped', () => {

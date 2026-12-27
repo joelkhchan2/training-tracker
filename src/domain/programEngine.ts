@@ -92,7 +92,12 @@ export function getPrescription(
       const weeks = Array.isArray(ex.scheme.weeks) ? ex.scheme.weeks : []
       const wk = weeks[Math.min(cursor.week, weeks.length) - 1] ?? { sets: [] }
       const wkSets = Array.isArray(wk.sets) ? wk.sets : []
-      sets = wkSets.map(s => ({ weight: r5(tm * s.pct), reps: s.reps, isFsl: !!s.fsl }))
+      sets = wkSets.map(s => {
+        const set: PrescribedSet = { weight: r5(tm * s.pct), reps: s.reps, isFsl: !!s.fsl }
+        if (s.amrap) { set.isAmrap = true; set.targetReps = s.reps }
+        if (typeof s.rir === 'number') set.rir = s.rir
+        return set
+      })
     } else if (ex.scheme.type === 'fixed') {
       const fixedSets = Array.isArray(ex.scheme.sets) ? ex.scheme.sets : []
       sets = fixedSets.map(s => ({ weight: s.weight, reps: s.reps }))
@@ -115,6 +120,7 @@ export function getPrescription(
         return set
       })
     }
-    return { exerciseName: ex.exerciseName, tmKey: ex.tmKey, sets }
+    const note = [ex.scheme.tempo ? `Tempo: ${ex.scheme.tempo}.` : null, ex.scheme.note].filter(Boolean).join(' ')
+    return { exerciseName: ex.exerciseName, tmKey: ex.tmKey, sets, ...(note ? { note } : {}) }
   })
 }

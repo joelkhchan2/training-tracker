@@ -11,6 +11,8 @@ vi.mock('../../data/personalRecords', async () => {
   return { ...actual, usePersonalRecords }
 })
 
+// Reads the game's history query; the maths is covered by climbingProgress.test.ts.
+vi.mock('./ClimbingProgressCard', () => ({ ClimbingProgressCard: () => null }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }))
 
 vi.mock('../../lib/useAuth', () => ({

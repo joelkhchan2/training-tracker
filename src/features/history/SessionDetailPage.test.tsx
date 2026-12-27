@@ -4,14 +4,14 @@ import { SessionDetailPage } from './SessionDetailPage'
 import { usePrefs } from '../settings/usePrefs'
 
 const { useSessionDetail } = vi.hoisted(() => ({ useSessionDetail: vi.fn() }))
-const { useDeleteSession } = vi.hoisted(() => ({ useDeleteSession: vi.fn() }))
+const { useDeleteSession, updateMutate } = vi.hoisted(() => ({ useDeleteSession: vi.fn(), updateMutate: vi.fn() }))
 const nav = vi.fn()
 
 vi.mock('../../data/sessionDetail', async () => {
   const actual = await vi.importActual<typeof import('../../data/sessionDetail')>('../../data/sessionDetail')
   return { ...actual, useSessionDetail }
 })
-vi.mock('../../data/sessionHistory', () => ({ useDeleteSession }))
+vi.mock('../../data/sessionHistory', () => ({ useDeleteSession, useUpdateSession: () => ({ mutate: updateMutate, isPending: false }) }))
 vi.mock('react-router-dom', () => ({
   useNavigate: () => nav,
   useParams: () => ({ sessionId: 's1' }),
@@ -32,6 +32,7 @@ const header = {
 
 beforeEach(() => {
   mutate.mockReset()
+  updateMutate.mockReset()
   nav.mockReset()
   useSessionDetail.mockReset()
   useDeleteSession.mockReturnValue({ mutate, isPending: false })
@@ -50,7 +51,7 @@ describe('SessionDetailPage', () => {
     expect(screen.getByText('Session not found.')).toBeInTheDocument()
   })
 
-  it('renders a strength detail with exercise names, formatSet lines, and the no-delete note; no Delete button', () => {
+  it('renders a strength detail with exercise names, formatSet lines, read-only until Edit', () => {
     useSessionDetail.mockReturnValue({
       data: {
         kind: 'strength',
@@ -74,8 +75,7 @@ describe('SessionDetailPage', () => {
     expect(screen.getByText('Set 2')).toBeInTheDocument()
     expect(screen.getByText('40×10')).toBeInTheDocument()
     expect(screen.getByText('Warm-up')).toBeInTheDocument()
-    expect(screen.getByText("Strength sessions can't be deleted yet.")).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Delete session/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete session' })).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(document.querySelector('input')).not.toBeInTheDocument()
@@ -146,6 +146,47 @@ describe('SessionDetailPage', () => {
     render(<SessionDetailPage />)
     expect(screen.getByText('V5 · 2 sent / 8 tried')).toBeInTheDocument()
     expect(screen.getByText(/3 sends · 9 attempts/)).toBeInTheDocument()
+  })
+})
+
+describe('SessionDetailPage — corrections', () => {
+  const strength = { data: { kind: 'strength', header: { ...header, durationMinutes: 2890 }, exercises: [] }, isLoading: false }
+
+  it('fixes the date and length of a session left open for days', () => {
+    useSessionDetail.mockReturnValue(strength)
+    render(<SessionDetailPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit date or length' }))
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-07-18' } })
+    fireEvent.change(screen.getByRole('textbox', { name: /^Length/ }), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(updateMutate).toHaveBeenCalledWith({ sessionId: 's1', date: '2026-07-18', durationMinutes: null }, expect.anything())
+  })
+
+  it('never saves a future date', () => {
+    useSessionDetail.mockReturnValue(strength)
+    render(<SessionDetailPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit date or length' }))
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2999-01-01' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('a strength session can be deleted, after a warning that the program is not rewound', () => {
+    useSessionDetail.mockReturnValue(strength)
+    const confirm = vi.fn().mockReturnValue(true)
+    vi.stubGlobal('confirm', confirm)
+    render(<SessionDetailPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete session' }))
+    expect(confirm.mock.calls[0][0]).toMatch(/program stays on its current day/)
+    expect(mutate).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('offers a retry when the session cannot be loaded', () => {
+    const refetch = vi.fn()
+    useSessionDetail.mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch })
+    render(<SessionDetailPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalled()
   })
 })
 

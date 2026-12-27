@@ -1,4 +1,5 @@
-import { rarityRank, type ArenaClaim, type ArenaState, type GearItem } from './types'
+import { slotsForItem } from './loot'
+import { rarityRank, type ArenaClaim, type ArenaState, type EquipSlot, type GearItem } from './types'
 import { seededRng, type Rng } from './rng'
 
 /** Idle arena: a pure, seeded auto-battler.
@@ -14,28 +15,32 @@ import { seededRng, type Rng } from './rng'
 
 export const ARENA = {
   bossEvery: 10,
-  /** Monster stats grow roughly quadratically (not exponentially), so every real stat point or
-   *  level keeps buying a few more stages instead of hitting a wall that only grows. */
-  /** Tuned so a normal fight lasts about 3 blows, a boss 6 to 9, and the hero takes real damage
-   *  (fights are tense, bosses are the gates). Past claims keep their stored results. */
-  monsterHp: 90,
-  monsterHpPerStage: 13,
-  monsterAtk: 9,
-  monsterAtkPerStage: 1.1,
-  /** Extra steepening per stage (1% per stage). */
-  curve: 0.01,
+  /** Monsters grow linearly and damage varies a lot (30%), so odds fall off gently over many stages
+   *  instead of going from 100% to 0% within one boss. Tuned with year-long simulations of real
+   *  histories: about half of all fights are close, and there is always one worth fighting.
+   *  Past claims keep their stored results, so these numbers can change without a ruleset. */
+  monsterHp: 170,
+  monsterHpPerStage: 16,
+  monsterAtk: 26,
+  monsterAtkPerStage: 1.4,
   bossHp: 1.3,
   bossAtk: 1.1,
   /** Wins needed to clear a normal stage; a boss needs one. */
   winsPerStage: 5,
   maxRounds: 30,
-  variance: 0.15,
+  variance: 0.3,
   critMultiplier: 2,
-  /** Stop a claim after this many losses in a row at the same stage (the hero "rests"),
-   *  keeping the remaining energy for after you have trained and got stronger. */
+  /** Losing pushes the hero back one stage (never past a beaten boss): after one loss to a boss, or
+   *  this many in a row to anyone else. So a wall never leaves energy with nothing to win. */
+  fallAfterLosses: 2,
+  /** Wins needed to be back at the stage you fell from: after a boss / after a normal monster. */
+  winsToRetryBoss: 3,
+  winsToRetry: 2,
+  /** Stop a claim after this many losses in a row with nowhere to fall back to (the stage just
+   *  after a boss), keeping the remaining energy for after you have trained. */
   retreatAfterLosses: 3,
   winGpBase: 2,
-  winGpPerFiveStages: 1,
+  winGpPerFifteenStages: 1,
   /** First time a stage is cleared: a one-off GP reward (base + stage). */
   firstClearGpBase: 5,
 } as const
@@ -80,12 +85,11 @@ export function monsterFor(stage: number): Monster {
   const zone = zoneFor(stage)
   const boss = isBossStage(stage)
   const n = stage - 1
-  const steep = 1 + n * ARENA.curve
   const name = boss ? zone.boss : zone.monsters[n % zone.monsters.length]
   return {
     stage, name, boss,
-    hp: Math.round((ARENA.monsterHp + ARENA.monsterHpPerStage * n * steep) * (boss ? ARENA.bossHp : 1)),
-    atk: Math.round((ARENA.monsterAtk + ARENA.monsterAtkPerStage * n * steep) * (boss ? ARENA.bossAtk : 1) * 10) / 10,
+    hp: Math.round((ARENA.monsterHp + ARENA.monsterHpPerStage * n) * (boss ? ARENA.bossHp : 1)),
+    atk: Math.round((ARENA.monsterAtk + ARENA.monsterAtkPerStage * n) * (boss ? ARENA.bossAtk : 1) * 10) / 10,
   }
 }
 
@@ -97,12 +101,19 @@ export function gearScore(items: GearItem[]): number {
 
 export interface HeroCombat { hp: number; atk: number; crit: number; dodge: number }
 
-export function heroCombat(p: { str: number; dex: number; con: number; level: number; gear: number }): HeroCombat {
+/** What this game's logged training adds to the hero. Counts only go up, so every session makes the
+ *  hero measurably stronger even in months when a strength tier or grade does not move. */
+export interface TrainingCounts { strength: number; climbing: number; sessions: number; quests: number }
+const NO_TRAINING: TrainingCounts = { strength: 0, climbing: 0, sessions: 0, quests: 0 }
+
+export function heroCombat(p: { str: number; dex: number; con: number; level: number; gear: number; training?: TrainingCounts }): HeroCombat {
+  const t = p.training ?? NO_TRAINING
+  const r1 = (x: number) => Math.round(x * 10) / 10
   return {
-    // Real ability scores are the biggest lever; level and gear help but flatten out.
-    atk: Math.round(2 + 2.2 * p.str + 4 * Math.sqrt(p.level) + 0.5 * p.gear),
-    hp: Math.round(30 + 9 * p.con + 20 * Math.sqrt(p.level) + 2 * p.gear),
-    crit: Math.min(0.4, 0.05 + Math.max(0, p.dex - 10) * 0.015),
+    // Training (ability scores, sessions, level) is the biggest lever; gear helps less.
+    atk: r1(2 + 2.2 * p.str + 4 * Math.sqrt(p.level) + 0.3 * p.gear + 3 * Math.sqrt(t.strength) + 2 * Math.sqrt(t.climbing)),
+    hp: Math.round(30 + 9 * p.con + 20 * Math.sqrt(p.level) + 1.3 * p.gear + 10 * Math.sqrt(t.sessions) + 3 * Math.sqrt(t.quests)),
+    crit: Math.min(0.5, 0.05 + Math.max(0, p.dex - 10) * 0.015 + 0.01 * Math.sqrt(t.climbing)),
     dodge: Math.min(0.25, Math.max(0, p.dex - 10) * 0.01),
   }
 }
@@ -120,7 +131,8 @@ export function simulateFight(hero: HeroCombat, m: Monster, rng: Rng): FightResu
   let mhp = m.hp
   let crits = 0
   const turns: FightTurn[] = []
-  const hp = (x: number) => Math.max(0, Math.round(x))
+  // Rounded up, so nobody ever stands at 0 HP and still strikes.
+  const hp = (x: number) => Math.max(0, Math.ceil(x))
   for (let round = 1; round <= ARENA.maxRounds; round++) {
     const crit = rng() < hero.crit
     if (crit) crits++
@@ -143,6 +155,8 @@ export interface ArenaFightLog {
   turns: FightTurn[]
   /** Wins at this stage after the fight, and whether it cleared the stage. */
   progressAfter: number; cleared: boolean; firstClear: boolean; gp: number
+  /** The loss pushed the hero back a stage. */
+  fell: boolean
 }
 export interface ArenaRun { claim: ArenaClaim; log: ArenaFightLog[] }
 
@@ -162,12 +176,12 @@ export function runArena(opts: { userId: string; arena: ArenaState; hero: HeroCo
     const m = monsterFor(stage)
     const r = simulateFight(hero, m, seededRng(`${userId}:arena:${fight}`))
     fight++
-    const entry: ArenaFightLog = { fight, stage, monster: m.name, boss: m.boss, monsterHp: m.hp, win: r.win, rounds: r.rounds, turns: r.turns, progressAfter: progress, cleared: false, firstClear: false, gp: 0 }
+    const entry: ArenaFightLog = { fight, stage, monster: m.name, boss: m.boss, monsterHp: m.hp, win: r.win, rounds: r.rounds, turns: r.turns, progressAfter: progress, cleared: false, firstClear: false, gp: 0, fell: false }
     log.push(entry)
     if (r.win) {
       wins++
       lossStreak = 0
-      let won = ARENA.winGpBase + Math.floor(stage / 5) * ARENA.winGpPerFiveStages
+      let won = ARENA.winGpBase + Math.floor(stage / 15) * ARENA.winGpPerFifteenStages
       progress++
       entry.progressAfter = progress
       if (progress >= (m.boss ? 1 : ARENA.winsPerStage)) {
@@ -182,6 +196,13 @@ export function runArena(opts: { userId: string; arena: ArenaState; hero: HeroCo
     } else {
       losses++
       lossStreak++
+      if (m.boss || (lossStreak >= ARENA.fallAfterLosses && stage > 1 && !isBossStage(stage - 1))) {
+        stage--
+        progress = ARENA.winsPerStage - (m.boss ? ARENA.winsToRetryBoss : ARENA.winsToRetry)
+        entry.progressAfter = progress
+        entry.fell = true
+        lossStreak = 0
+      }
       if (lossStreak >= ARENA.retreatAfterLosses) break
     }
   }
@@ -233,14 +254,17 @@ export function winChance(hero: HeroCombat, m: Monster, sims = 200): number {
   return w / sims
 }
 
-export interface HeroParams { str: number; dex: number; con: number; level: number; gear: number }
+export interface HeroParams { str: number; dex: number; con: number; level: number; gear: number; training?: TrainingCounts; strBasis?: 'lifts' | 'bodyweight' }
 
 /** What would move the odds against a monster: one more point of each real stat, five more
  *  levels, and a better piece of gear. Deterministic (same seeds as winChance). */
 export function upgradeOdds(p: HeroParams, m: Monster): { key: string; label: string; chance: number }[] {
   const at = (q: Partial<HeroParams>) => winChance(heroCombat({ ...p, ...q }), m)
+  const t = p.training ?? NO_TRAINING
   return [
-    { key: 'str', label: '+1 STR (stronger lifts)', chance: at({ str: p.str + 1 }) },
+    { key: 'gym', label: '4 more gym sessions', chance: at({ training: { ...t, strength: t.strength + 4, sessions: t.sessions + 4 } }) },
+    { key: 'climb', label: '4 more climbing sessions', chance: at({ training: { ...t, climbing: t.climbing + 4, sessions: t.sessions + 4 } }) },
+    { key: 'str', label: p.strBasis === 'bodyweight' ? '+1 STR (more push-ups, pull-ups, dips in a set)' : '+1 STR (heavier lifts)', chance: at({ str: p.str + 1 }) },
     { key: 'con', label: '+1 CON (cardio, steps, streak)', chance: at({ con: p.con + 1 }) },
     { key: 'dex', label: '+1 DEX (a harder send)', chance: at({ dex: p.dex + 1 }) },
     { key: 'level', label: '+5 levels', chance: at({ level: p.level + 5 }) },
@@ -263,4 +287,44 @@ export function heroLook(level: number): { id: string; name: string; next: { fro
   for (let k = 0; k < HERO_LOOKS.length; k++) if (level >= HERO_LOOKS[k].from) i = k
   const n = HERO_LOOKS[i + 1]
   return { id: HERO_LOOKS[i].id, name: HERO_LOOKS[i].name, next: n ? { from: n.from, name: n.name } : null }
+}
+
+/** The hero as the equipment planner needs it (a GameSnapshot satisfies this). */
+export interface GearContext {
+  equipped: Partial<Record<EquipSlot, GearItem>>
+  inventory: GearItem[]
+  level: { level: number }
+  stats: { str: { exact: number }; dex: { exact: number }; con: { exact: number } }
+  arena: { hero: HeroCombat; training: TrainingCounts }
+}
+
+const combatWith = (s: GearContext, equipped: GearContext['equipped']) => heroCombat({
+  str: s.stats.str.exact, dex: s.stats.dex.exact, con: s.stats.con.exact, level: s.level.level, training: s.arena.training,
+  gear: gearScore(Object.values(equipped).filter((i): i is GearItem => !!i)),
+})
+
+/** What equipping an item would change in the arena, in its best slot (the empty or weaker one). */
+export function equipPreview(s: GearContext, item: GearItem): { slot: EquipSlot; atk: number; hp: number; from: HeroCombat; to: HeroCombat } | null {
+  if (Object.values(s.equipped).some(i => i?.id === item.id)) return null
+  const slots = slotsForItem(item)
+  const slot = [...slots].sort((a, b) => gearScore(s.equipped[a] ? [s.equipped[a]] : []) - gearScore(s.equipped[b] ? [s.equipped[b]] : []))[0]
+  if (!slot) return null
+  const from = combatWith(s, s.equipped), to = combatWith(s, { ...s.equipped, [slot]: item })
+  return { slot, atk: Math.round((to.atk - from.atk) * 10) / 10, hp: to.hp - from.hp, from, to }
+}
+
+/** Changes that put the strongest item in every slot; empty when the hero already wears them. */
+export function bestLoadout(s: GearContext): { slot: EquipSlot; itemId: string }[] {
+  const equipped = { ...s.equipped }
+  const out: { slot: EquipSlot; itemId: string }[] = []
+  const items = [...s.inventory].sort((a, b) => gearScore([b]) - gearScore([a]))
+  for (const item of items) {
+    const p = equipPreview({ ...s, equipped }, item)
+    if (!p || p.atk <= 0) continue
+    equipped[p.slot] = item
+    const i = out.findIndex(o => o.slot === p.slot)
+    if (i >= 0) out.splice(i, 1)
+    out.push({ slot: p.slot, itemId: item.id })
+  }
+  return out
 }

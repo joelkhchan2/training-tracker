@@ -8,7 +8,7 @@ export function Sprite({ id, size = 64, flip, hue = 0, className, style, label }
 }) {
   return (
     <img src={spriteUrl(id)} width={size} height={size} alt={label ?? ''} aria-hidden={label ? undefined : true} draggable={false}
-      className={cn('pointer-events-none select-none', className)}
+      className={cn('pointer-events-none max-w-none shrink-0 select-none', className)}
       style={{ imageRendering: 'pixelated', transform: flip ? 'scaleX(-1)' : undefined, filter: hue ? `hue-rotate(${hue}deg)` : undefined, ...style }} />
   )
 }

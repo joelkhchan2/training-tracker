@@ -3,13 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
+import { OfflineNote } from '../../components/ui/OfflineNote'
 import { NumberField } from '../../components/ui/NumberField'
+import { DateField } from '../../components/ui/DateField'
 import { Textarea } from '../../components/ui/Textarea'
-import { HOME_WORKOUT_SESSION_TYPE } from '../../domain'
+import { HOME_WORKOUT_SESSION_TYPE, isLoggableDate, localDateString } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useSaveWorkout } from '../../data/mutations'
 import type { WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
+import { SavedScreen } from '../game/SavedScreen'
+import { useGameBefore, type SavedMark } from '../game/useGameBefore'
 import { useHomeWorkoutDraft } from './homeWorkoutDraftStore'
 
 /** The home workout: its own screen and its own persisted draft, separate from the gym and
@@ -31,6 +35,8 @@ export function HomeWorkoutPage() {
   const saveWorkout = useSaveWorkout()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const gameBefore = useGameBefore()
+  const [saved, setSaved] = useState<SavedMark | null>(null)
 
   useEffect(() => { ensureStarted() }, [ensureStarted])
 
@@ -75,13 +81,15 @@ export function HomeWorkoutPage() {
       }
       await saveWorkout.mutateAsync({ clientId: ensureStarted(), session, sets, adhoc: true })
       resetDraft()
-      nav('/history')
+      setSaved({ before: gameBefore, savedAt: Date.now() })
     } catch (err) {
       setError((err as Error).message || 'Could not save. Please try again.')
     } finally {
       setSaving(false)
     }
   }
+
+  if (saved) return <SavedScreen title="Home workout saved" saved={saved} doneTo="/history" />
 
   return (
     <AppShell title="Home workout" onBack={() => nav('/')}>
@@ -103,6 +111,7 @@ export function HomeWorkoutPage() {
                   value={reps}
                   onChange={(v) => setReps(exIdx, setIdx, v)}
                   min={0}
+                  integer
                   compact
                 />
                 {ex.reps.length > 1 ? (
@@ -123,20 +132,12 @@ export function HomeWorkoutPage() {
           </Card>
         ))}
         <Card className="space-y-4">
-          <div className="flex flex-col gap-2">
-            <label htmlFor="home-date" className="text-sm font-medium text-muted">Date</label>
-            <input
-              id="home-date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="h-12 w-full rounded-xl border border-border bg-surface px-4 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            />
-          </div>
+          <DateField value={date} onChange={setDate} hint={loggedSets > 0 && date !== localDateString() ? 'These sets are from another day. Change the date if that is wrong.' : undefined} />
           <Textarea label="Notes (optional)" value={notes} onChange={setNotes} rows={2} />
         </Card>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-        <Button fullWidth onClick={handleFinish} disabled={loggedSets === 0 || saving}>
+        <OfflineNote show={saveWorkout.isPaused} />
+        <Button fullWidth onClick={handleFinish} disabled={loggedSets === 0 || saving || !isLoggableDate(date)}>
           {saving ? 'Saving…' : 'Finish'}
         </Button>
       </div>

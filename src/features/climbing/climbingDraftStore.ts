@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { localDateString } from '../../domain'
 
 /** Per-grade counts. `attempts`/`sends` are new problems; `repeatAttempts`/`repeatSends` are
  *  problems already sent before. The repeat fields are optional so a draft persisted before they
@@ -11,17 +12,6 @@ export interface GradeEntry {
   repeatSends?: number
 }
 
-/** Local-calendar YYYY-MM-DD (not UTC — avoids "tomorrow" flips late at night). Duplicated
- *  from ClimbingLogPage's own helper so the store owns its own default date without importing
- *  the component module. */
-function todayLocal(): string {
-  const d = new Date()
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 export interface ClimbingDraftState {
   /** Stable idempotency key for the save RPC — minted once per draft (see `ensureStarted`) and
    *  persisted, so a save retried after an app restart hits the same on-conflict row instead of
@@ -31,10 +21,17 @@ export interface ClimbingDraftState {
   entries: Record<number, GradeEntry>
   notes: string
   date: string
+  /** The user chose the date themselves, so entering counts must not change it. */
+  datePicked?: boolean
+  /** Highest grade tried in the last saved session (an easy day lowers it by one at most): which grades to offer first next time. */
+  lastTopGrade?: number
   /** Mints `clientId` on first use and returns the id to save under. Idempotent: an already
    *  started draft keeps its id, so calling this on every mount + at save time is safe. */
   ensureStarted: () => string
   patch: (grade: number, field: keyof GradeEntry, value: number) => void
+  /** One tap: a send (which is also an attempt) or a try, on a new problem or a repeat. `delta` -1
+   *  takes it back. */
+  tap: (grade: number, kind: 'sent' | 'tried', repeat: boolean, delta?: 1 | -1) => void
   setNotes: (notes: string) => void
   setDate: (date: string) => void
   /** Clears the draft back to a fresh, empty state with a new idempotency key — called after a
@@ -42,9 +39,17 @@ export interface ClimbingDraftState {
   reset: () => void
 }
 
-function freshDraft(): Pick<ClimbingDraftState, 'clientId' | 'entries' | 'notes' | 'date'> {
-  return { clientId: null, entries: {}, notes: '', date: todayLocal() }
+function freshDraft(): Pick<ClimbingDraftState, 'clientId' | 'entries' | 'notes' | 'date' | 'datePicked'> {
+  return { clientId: null, entries: {}, notes: '', date: localDateString(), datePicked: false }
 }
+
+const isEmpty = (entries: Record<number, GradeEntry>) =>
+  Object.values(entries).every((e) => !e.attempts && !e.sends && !e.repeatAttempts && !e.repeatSends)
+
+/** A session's day is the day of its first climb, not the day the blank draft was created (the last
+ *  save): otherwise a session done days later is filed under the old date. */
+const dateOnFirstEntry = (s: Pick<ClimbingDraftState, 'entries' | 'datePicked'>) =>
+  (!s.datePicked && isEmpty(s.entries) ? { date: localDateString() } : {})
 
 /** Persisted draft for the in-progress climbing log. Mirrors the workout session store's
  *  localStorage persistence so a half-entered climbing session survives closing/backgrounding
@@ -64,12 +69,23 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
       patch: (grade, field, value) => {
         set((state) => {
           const current = state.entries[grade] ?? { attempts: 0, sends: 0 }
-          return { entries: { ...state.entries, [grade]: { ...current, [field]: value } } }
+          return { ...dateOnFirstEntry(state), entries: { ...state.entries, [grade]: { ...current, [field]: value } } }
+        })
+      },
+      tap: (grade, kind, repeat, delta = 1) => {
+        set((state) => {
+          const e = state.entries[grade] ?? { attempts: 0, sends: 0 }
+          const a = repeat ? 'repeatAttempts' : 'attempts', s = repeat ? 'repeatSends' : 'sends'
+          const next = { ...e, [a]: Math.max(0, (e[a] ?? 0) + delta), [s]: Math.max(0, (e[s] ?? 0) + (kind === 'sent' ? delta : 0)) }
+          return { ...dateOnFirstEntry(state), entries: { ...state.entries, [grade]: next } }
         })
       },
       setNotes: (notes) => set({ notes }),
-      setDate: (date) => set({ date }),
-      reset: () => set({ ...freshDraft() }),
+      setDate: (date) => { if (date) set({ date, datePicked: true }) },
+      reset: () => set((state) => {
+        const tried = Object.entries(state.entries).filter(([, e]) => (e.attempts || e.repeatAttempts || e.sends || e.repeatSends)).map(([g]) => Number(g))
+        return { ...freshDraft(), lastTopGrade: tried.length > 0 ? Math.max(...tried, (state.lastTopGrade ?? 0) - 1) : state.lastTopGrade }
+      }),
     }),
     {
       name: 'tt-climbing-draft',
@@ -78,6 +94,8 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
         entries: state.entries,
         notes: state.notes,
         date: state.date,
+        datePicked: state.datePicked,
+        lastTopGrade: state.lastTopGrade,
       }),
     },
   ),

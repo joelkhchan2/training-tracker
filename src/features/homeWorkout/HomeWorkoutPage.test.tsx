@@ -12,6 +12,11 @@ const nav = vi.fn()
 vi.mock('../../data/mutations', () => ({ useSaveWorkout: () => ({ mutateAsync, isPending: false }) }))
 vi.mock('../../data/resolveDraftExercises', () => ({ resolveExercisesByName }))
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
+// The victory screen has its own tests; here it only has to appear and lead on.
+vi.mock('../game/useGameBefore', () => ({ useGameBefore: () => null }))
+vi.mock('../game/SavedScreen', () => ({
+  SavedScreen: ({ title, doneTo }: { title: string; doneTo: string }) => <div><p>{title}</p><button onClick={() => nav(doneTo)}>Done</button></div>,
+}))
 vi.mock('react-router-dom', () => ({ useNavigate: () => nav }))
 
 beforeEach(() => {
@@ -79,7 +84,8 @@ describe('HomeWorkoutPage', () => {
       ['ex-Push-ups', 2, 15, null],
       ['ex-Toe to Bars', 1, 8, null],
     ])
-    await waitFor(() => expect(nav).toHaveBeenCalledWith('/history'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }))
+    expect(nav).toHaveBeenCalledWith('/history')
     expect(useHomeWorkoutDraft.getState().exercises[0].reps).toEqual([0, 0, 0])
   })
 

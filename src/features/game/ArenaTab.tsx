@@ -4,7 +4,7 @@ import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
 import { ARENA, heroLook, isBossStage, monsterFor, nextBossStage, zoneFor, type ArenaClaim, type GameSnapshot } from '../../domain/game'
 import { ArenaScene } from './BattleView'
-import { ProgressBar, Stat } from './GameBits'
+import { ItemIcon, ProgressBar, Stat } from './GameBits'
 import { Sprite } from './Sprite'
 import { arenaOdds } from './arenaOdds'
 import type { PowerUp } from './heroSeen'
@@ -52,7 +52,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
             {m.boss ? 'Boss: ' : ''}<span className={m.boss ? 'font-semibold text-[var(--rarity-legendary)]' : 'font-semibold'}>{m.name}</span>
             <span className="text-muted"> · HP {m.hp} · ATK {m.atk}</span>
           </p>
-          <span className={cn('shrink-0 text-sm font-semibold', odds.now >= 0.7 ? 'text-emerald-500' : odds.now >= 0.35 ? 'text-amber-500' : 'text-danger')}>{pct(odds.now)} to win</span>
+          <span className={cn('shrink-0 text-sm font-semibold', odds.now >= 0.7 ? 'text-[var(--rarity-uncommon)]' : odds.now >= 0.35 ? 'text-[var(--rarity-legendary)]' : 'text-danger')}>{pct(odds.now)} to win</span>
         </div>
         <ProgressBar fraction={progress / need} label="Stage progress" />
         <p className="text-xs text-muted">{progress}/{need} wins to clear this stage{m.boss ? ' (boss)' : ''}.</p>
@@ -67,16 +67,17 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
         ) : (
           <div className="flex gap-2">
             <Button className="flex-1" variant="secondary" disabled={busy} onClick={() => onFight(1)}>Fight once</Button>
-            <Button className="flex-1" disabled={busy} onClick={() => onFight()}>Auto-battle ({a.energy})</Button>
+            <Button className="flex-1" disabled={busy} onClick={() => onFight()}><span className="truncate">Auto-battle ({a.energy})</span></Button>
           </div>
         )}
         <p className="text-xs text-muted">
           1 energy per fight. Earned only by training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}.
-          Auto-battle stops after {ARENA.retreatAfterLosses} losses in a row and keeps the rest.
+          Losing to a boss, or twice in a row to anyone else, pushes you back one stage; a few wins there earn a rematch.
         </p>
+        {a.energyDebt > 0 ? <p className="text-xs text-muted">You owe {a.energyDebt} energy: a quest or session that earned it was taken back after it was spent. New training pays it off first.</p> : null}
       </Card>
 
-      <ZoneMap stage={a.stage} progress={progress} heroId={heroId} />
+      <ZoneMap stage={a.stage} maxStage={a.maxStage} progress={progress} heroId={heroId} />
 
       <Card className="space-y-3">
         <div className="flex items-center gap-3">
@@ -89,7 +90,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
         </div>
         <ProgressBar fraction={odds.vsBoss} label={`Win chance against ${boss.name}`} />
         {odds.vsBoss >= 0.99 ? (
-          <p className="text-sm text-text">Your hero would beat this boss now. Keep winning to reach stage {boss.stage}.</p>
+          <p className="text-sm text-text">Your hero would beat this boss now. {a.stage === boss.stage ? 'Go and fight it.' : `Keep winning to reach stage ${boss.stage}.`}</p>
         ) : (
           <div>
             <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">What would help most</p>
@@ -97,7 +98,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
               {odds.ups.map(u => (
                 <li key={u.key} className="flex items-baseline justify-between gap-2 text-sm">
                   <span className="text-text">{u.label}</span>
-                  <span className={cn('shrink-0 font-semibold', u.gain > 0.005 ? 'text-emerald-500' : 'text-muted')}>
+                  <span className={cn('shrink-0 font-semibold', u.gain > 0.005 ? 'text-[var(--rarity-uncommon)]' : 'text-muted')}>
                     {pct(u.chance)}{u.gain > 0.005 ? ` (+${Math.round(u.gain * 100)})` : ''}
                   </span>
                 </li>
@@ -105,17 +106,22 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
             </ul>
           </div>
         )}
-        <p className="text-xs text-muted">Win chances come from 200 simulated fights with your current hero.</p>
+        <p className="text-xs text-muted">Chances come from 200 simulated fights with your hero as it is now.</p>
       </Card>
 
       <Card className="space-y-2">
         <div className="flex items-center gap-3">
-          <Sprite id={heroId} size={56} className="game-bob" />
-          <div>
+          <Sprite id={heroId} size={64} className="game-bob" />
+          <div className="min-w-0">
             <h3 className="font-semibold text-text">Your hero: {look.name}</h3>
             <p className="text-xs text-muted">{look.next ? `New look at level ${look.next.from}: ${look.next.name}` : 'Final look reached'}</p>
           </div>
         </div>
+        {Object.values(snapshot.equipped).length > 0 ? (
+          <div className="flex flex-wrap gap-1.5" role="img" aria-label={`Wearing ${Object.values(snapshot.equipped).map(i => i.name).join(', ')}`}>
+            {Object.values(snapshot.equipped).map(i => <ItemIcon key={i.id} item={i} size={17} />)}
+          </div>
+        ) : null}
         <div className="grid grid-cols-4 gap-2">
           <Stat label="ATK" value={a.hero.atk} />
           <Stat label="HP" value={a.hero.hp} />
@@ -123,7 +129,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
           <Stat label="Dodge" value={pct(a.hero.dodge)} />
         </div>
         <p className="text-xs text-muted">
-          ATK from STR {snapshot.stats.str.score}, HP from CON {snapshot.stats.con.score}, crit and dodge from DEX {snapshot.stats.dex.score}, plus level {level} and gear score {a.gearScore}.
+          Every session you log makes the hero stronger: {a.training.sessions} so far this game. STR {snapshot.stats.str.exact} drives ATK, CON {snapshot.stats.con.exact} HP, DEX {snapshot.stats.dex.exact} crit and dodge; level {level} and gear score {a.gearScore} add to them.
         </p>
       </Card>
 
@@ -139,7 +145,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
 }
 
 /** The current zone as a path of 10 stages: cleared, current (with the hero) and the boss ahead. */
-function ZoneMap({ stage, progress, heroId }: { stage: number; progress: number; heroId: string }) {
+function ZoneMap({ stage, maxStage, progress, heroId }: { stage: number; maxStage: number; progress: number; heroId: string }) {
   const bossStage = nextBossStage(stage)
   const first = bossStage - ARENA.bossEvery + 1
   const zone = zoneFor(first)
@@ -157,11 +163,11 @@ function ZoneMap({ stage, progress, heroId }: { stage: number; progress: number;
         <div className="relative flex items-center justify-between">
           {stages.map(s => {
             const isBoss = s === bossStage
-            const cleared = s < stage
+            const cleared = s < Math.max(stage, maxStage)
             const here = s === stage
             return (
               <div key={s} className="relative flex flex-col items-center">
-                {here ? <div className="absolute -top-9"><Sprite id={heroId} size={32} className="game-bob" /></div> : null}
+                {here ? <div className="absolute -top-9 left-1/2 -translate-x-1/2"><Sprite id={heroId} size={32} className="game-bob" /></div> : null}
                 {isBoss ? (
                   <div className={cn('flex h-9 w-9 items-center justify-center rounded-full border-2 bg-bg', cleared ? 'border-accent' : 'border-[var(--rarity-legendary)]')}>
                     <Sprite id={boss.id} hue={boss.hue} size={28} flip className={cleared ? 'opacity-50' : undefined} />

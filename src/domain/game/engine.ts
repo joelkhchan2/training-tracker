@@ -3,7 +3,7 @@ import { newProblemShare, parseVGrade } from '../climbing'
 import { strengthLevel } from '../strengthStandards'
 import { HOME_WORKOUT_SESSION_TYPE } from '../presets/homeWorkout'
 import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievements'
-import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat } from './arena'
+import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
 import { bodyweightKey, cardioClass, holdKey, liftKey, type LiftKey } from './classify'
 import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
@@ -90,7 +90,7 @@ export interface GameSnapshot {
   bonuses: Bonuses
   inventory: GearItem[]
   pity: PityStatus
-  arena: { energy: number; energyCap: number; energyEarned: number; gearScore: number; hero: HeroCombat; stage: number; maxStage: number; fights: number; bossesCleared: number[] }
+  arena: { energy: number; energyCap: number; energyEarned: number; gearScore: number; hero: HeroCombat; training: TrainingCounts; energyDebt: number; stage: number; maxStage: number; fights: number; bossesCleared: number[] }
   feed: RewardEvent[]
   metrics: Record<string, number>
 }
@@ -198,6 +198,9 @@ export function computeGame(raw: GameInput): GameSnapshot {
   for (const s of sessions) {
     const w = weekStart(s.date)
     sessionsPerWeek.set(w, (sessionsPerWeek.get(w) ?? 0) + 1)
+    // From v2 on, a session saved after its own week was over does not change which quests later weeks
+    // drew (with a day of slack for time zones): logging a forgotten workout must never swap a quest.
+    if (rulesFor(s.date).weekly.adaptive && s.savedAt && s.savedAt.slice(0, 10) > addDays(w, 7)) continue
     const m = disciplinesPerWeek.get(w) ?? new Map<string, number>()
     m.set(s.discipline, (m.get(s.discipline) ?? 0) + 1)
     disciplinesPerWeek.set(w, m)
@@ -229,17 +232,27 @@ export function computeGame(raw: GameInput): GameSnapshot {
   let intoLevel = 0
   const xpByCategory: GameSnapshot['xpByCategory'] = { strength: 0, climbing: 0, cardio: 0, quest: 0, other: 0, achievement: 0 }
   const ledger: LedgerEntry[] = []
-  const freezeEntries: LedgerEntry[] = []
+  let freezePending: LedgerEntry[] = []
+  let freezeHeld = 0
   const credit = (at: string, currency: Currency, amount: number, source: string) => {
     if (!amount) return
-    // Earned freezes beyond the cap are not banked (purchases are blocked at the cap instead).
-    if (currency === 'freeze' && amount > 0 && !source.startsWith('buy:') && freezeEntries.reduce((n, e) => (e.at <= at ? n + e.amount : n), 0) >= rulesFor(dateOf(at)).freezeCap) return
     const e = { at, currency, amount, source }
-    ledger.push(e)
-    if (currency === 'freeze') freezeEntries.push(e)
+    if (currency === 'freeze') freezePending.push(e)
+    else ledger.push(e)
   }
-  /** Streak freezes held at a moment (the only balance the replay needs mid-stream). */
-  const freezesAt = (at: string) => freezeEntries.reduce((s, e) => (e.at <= at ? s + e.amount : s), 0)
+  /** Streak freezes held at a moment. Settles pending grants up to it in time order: one earned at
+   *  the cap is not banked (purchases are blocked at the cap instead). The cap has to be judged
+   *  against the balance AFTER streak spending, so grants wait here until the streak walk. */
+  const freezesAt = (at: string) => {
+    const due = freezePending.filter(e => e.at <= at).sort((a, b) => cmp(a.at, b.at) || cmp(a.source, b.source))
+    freezePending = freezePending.filter(e => e.at > at)
+    for (const e of due) {
+      if (e.amount > 0 && !e.source.startsWith('buy:') && freezeHeld >= rulesFor(dateOf(e.at)).freezeCap) continue
+      freezeHeld += e.amount
+      ledger.push(e)
+    }
+    return freezeHeld
+  }
   const chests: ChestGrant[] = []
   const bossChests: ChestGrant[] = []
   const levelTimes: Record<number, string> = {}
@@ -328,7 +341,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     let w = weeks.get(week)
     if (!w) {
       const goal = goalsFor(state.questTargetLog, week).weeklySessions
-      const previousSessions = [4, 3, 2, 1].map(k => sessionsPerWeek.get(addDays(week, -7 * k)) ?? 0)
+      const previousSessions = [4, 3, 2, 1].map(k => [...(disciplinesPerWeek.get(addDays(week, -7 * k))?.values() ?? [])].reduce((a, b) => a + b, 0))
       // A discipline is "yours" with 2+ sessions in the 8 weeks before (one beep test is not a habit).
       const recentCounts = new Map<string, number>()
       for (let k = 1; k <= 8; k++) for (const [d, n] of disciplinesPerWeek.get(addDays(week, -7 * k)) ?? []) recentCounts.set(d, (recentCounts.get(d) ?? 0) + n)
@@ -369,9 +382,27 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const monthSessions = new Map<string, number>()
   const monthsDone = new Set<string>()
   /** Monthly session goal: the weekly goal in force on the 1st, times weeksPerMonth. */
-  const monthGoal = (month: string) => goalsFor(state.questTargetLog, `${month}-01`).weeklySessions * rulesFor(`${month}-01`).monthly.weeksPerMonth
+  const monthGoal = (month: string) => {
+    const full = goalsFor(state.questTargetLog, `${month}-01`).weeklySessions * rulesFor(`${month}-01`).monthly.weeksPerMonth
+    if (state.gameStart?.slice(0, 7) !== month) return full
+    // A game started partway through a month gets that month's share of the goal.
+    const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()
+    return Math.max(1, Math.ceil(full * (days - Number(state.gameStart.slice(8, 10)) + 1) / days))
+  }
   let lastSessionDate: string | null = null
-  const sameDayCount = new Map<string, number>()
+  /** Rank of each session among its day's sessions of the same discipline, biggest first, so the
+   *  same-day factor always falls on the smaller ones: a morning set of push-ups can never halve the
+   *  evening gym session, and logging more never earns less. */
+  const sameDayRank = new Map<string, number>()
+  {
+    const size = (s: GameSession) => s.discipline === 'strength'
+      ? Math.min((setsBySession.get(s.id) ?? []).filter(isWorkingSet).length, s.sessionType === HOME_WORKOUT_SESSION_TYPE ? rulesFor(s.date).xp.homeSetCap : rulesFor(s.date).xp.strengthSetCap)
+      : s.discipline === 'climbing' ? (climbsBySession.get(s.id) ?? []).reduce((n, c) => n + Math.max(c.attempts, c.count), 0)
+      : (cardioBySession.get(s.id) ?? []).reduce((n, c) => n + (c.durationMinutes ?? (c.distanceKm ?? 0) * rulesFor(s.date).xp.minutesPerKmFallback), 0) || (s.durationMinutes ?? 0)
+    for (const list of groupBy(sessions, s => `${s.date}|${s.discipline}`).values()) {
+      list.map(s => ({ s, n: size(s) })).sort((a, b) => b.n - a.n || cmp(a.s.at, b.s.at) || cmp(a.s.id, b.s.id)).forEach(({ s }, i) => sameDayRank.set(s.id, i))
+    }
+  }
   let firstInGameDone = false
   const dayDisc = new Map<string, Set<string>>()
 
@@ -492,9 +523,11 @@ export function computeGame(raw: GameInput): GameSnapshot {
     if (isHome) add('sessions.home', 1)
     // Same-day repeat sessions of one discipline earn less, energy included.
     {
-      const nthE = sameDayCount.get(`${s.date}|${disc}`) ?? 0
+      const nthE = sameDayRank.get(s.id) ?? 0
       const fE = r.xp.sameDaySessionFactors[Math.min(nthE, r.xp.sameDaySessionFactors.length - 1)]
-      if (fE > 0 && inGame) energyEarn.push({ at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
+      // Banked when it was SAVED: a session logged late must not be lost to a bank that was full
+      // on the day it happened and has been spent since.
+      if (fE > 0 && inGame) energyEarn.push({ at: s.savedAt && s.savedAt > at ? s.savedAt : at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
     }
     const md = s.date.slice(5)
     if (md === '12-25') add('special.christmas', 1)
@@ -532,9 +565,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     if (!lastSessionDate || s.date > lastSessionDate) lastSessionDate = s.date
 
     // Repeat sessions of the same discipline on the same day earn less (no reward for splitting).
-    const dayKey = `${s.date}|${disc}`
-    const nth = sameDayCount.get(dayKey) ?? 0
-    sameDayCount.set(dayKey, nth + 1)
+    const nth = sameDayRank.get(s.id) ?? 0
     const f = r.xp.sameDaySessionFactors[Math.min(nth, r.xp.sameDaySessionFactors.length - 1)]
     const sessionLabel = (base: string) => (f < 1 ? `${base} (${Math.round(f * 100)}%: same-day repeat)` : base)
 
@@ -597,7 +628,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
         }
       }
     } else if (disc === 'climbing') {
-      const rows = climbsBySession.get(s.id) ?? []
+      // Hardest first: a session's new best is one PR, whatever order its rows were stored in.
+      const rows = [...(climbsBySession.get(s.id) ?? [])].sort((a, b) => (parseVGrade(b.grade) ?? -1) - (parseVGrade(a.grade) ?? -1))
       // Grade factor and grade PRs use the real lifetime max, not the new game's.
       const maxBefore = (life['climb.maxGradePlus1'] ?? 0) - 1
       const [fAt, f1, f2, fLow] = r.xp.gradeFactors
@@ -640,7 +672,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         const km = c.distanceKm ?? 0
         minutes += c.durationMinutes ?? (km > 0 ? km * r.xp.minutesPerKmFallback : 0)
         const k = cardioClass(c.activity)
-        classesSeen.add(k)
+        if (inGame) classesSeen.add(k)
         if (km > 0) {
           const prev = life[`${k}.longestKm`] ?? 0
           if (prev > 0 && km > prev && k !== 'other') {
@@ -703,10 +735,12 @@ export function computeGame(raw: GameInput): GameSnapshot {
   }
 
   // ---- weekly streak, walked in calendar-week order (order-independent: a backfilled or late-saved
-  // week can neither break nor inflate it). A freeze only covers a miss if it was held when the
-  // week you hit began; a single missed week is repaired by goal + 1 sessions the next week.
+  // week can neither break nor inflate it). A freeze covers a miss if it is held when the
+  // next weekly goal is hit (what the streak card promises), so one bought after the miss counts; a single missed week is repaired by goal + 1 sessions the next week.
   let lastHitWeek: string | null = null
   let weekStreak = 0
+  /** The streak lost by the latest single missed week (what goal + 1 sessions would restore). */
+  let brokenStreak = 0
   for (const w of [...weekHitTime.keys()].sort()) {
     const at = weekHitTime.get(w) as string
     let when = at
@@ -714,13 +748,13 @@ export function computeGame(raw: GameInput): GameSnapshot {
     else {
       const missed = weeksBetween(lastHitWeek, w) - 1
       if (missed <= 0) weekStreak += 1
-      else if (freezesAt(`${w}T00:00:00.000Z`) >= missed) { credit(at, 'freeze', -missed, `streak:${w}`); weekStreak += 1 }
+      else if (freezesAt(at) >= missed) { credit(at, 'freeze', -missed, `streak:${w}`); weekStreak += 1 }
       else if (missed === 1 && weekStreak > 0 && weekPlusOneTime.has(w)) {
         weekStreak += 1
         when = weekPlusOneTime.get(w) as string
         add('streak.repairs', 1)
         feed.push({ at: when, label: `Streak repaired: ${weekStreak} weeks`, xp: 0, gp: 0, kind: 'bonus' })
-      } else weekStreak = 1
+      } else { brokenStreak = missed === 1 ? weekStreak : 0; weekStreak = 1 }
     }
     lastHitWeek = w
     max('weekly.streak', weekStreak)
@@ -734,6 +768,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     .filter((x): x is { def: AchievementDef; at: string } => !!x.at)
     .sort((a, b) => cmp(a.at, b.at) || cmp(a.def.key, b.def.key))
   for (const { def, at } of metaUnlocks) unlock(def, at)
+  freezesAt('9999') // settle what is left
 
   // ---- arena boss chests carry the hero's level at the time of the fight
   const levelAt = (at: string) => { let L = 1; for (const [lv, t] of Object.entries(levelTimes)) if (t <= at && Number(lv) > L) L = Number(lv); return L }
@@ -770,13 +805,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     else if (missed === 1 && weekStreak > 0) repairable = { streak: weekStreak + 1, sessionsNeeded: curWeekState.goal + 1 }
     // This week was hit after a single missed week, but the repair (goal + 1) is still open.
     if (lastHitWeek === curWeek && weekStreak === 1 && !weekPlusOneTime.has(curWeek)) {
-      const prior = [...weekHitTime.keys()].filter(w => w < curWeek).sort()
-      const prev = prior[prior.length - 1]
-      if (prev && weeksBetween(prev, curWeek) === 2) {
-        let run = 1
-        for (let i = prior.length - 1; i > 0 && weeksBetween(prior[i - 1], prior[i]) === 1; i--) run++
-        repairable = { streak: run + 1, sessionsNeeded: curWeekState.goal + 1 }
-      }
+      if (brokenStreak > 0) repairable = { streak: brokenStreak + 1, sessionsNeeded: curWeekState.goal + 1 }
     }
   }
 
@@ -804,7 +833,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
 
   const level = levelFromXp(totalXp)
   const gpEarned = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 ? s + e.amount : s), 0)
-  const gpEarnedOutsideAchievements = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:') ? s + e.amount : s), 0)
+  const gpEarnedOutsideAchievements = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:') && !e.source.endsWith(':void') ? s + e.amount : s), 0)
   const achievements: AchievementStatus[] = ACHIEVEMENTS.map(def => ({
     def,
     unlockedAt: unlocked.get(def.key) ?? null,
@@ -824,6 +853,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   })()
   const stats = computeStats({ metrics: life, recentCardioMinutes, recentStepDays, weeklyStreak: lifeStreak })
   const gs = gearScore(equippedItems)
+  const training: TrainingCounts = { strength: metrics['sessions.strength'] ?? 0, climbing: metrics['sessions.climbing'] ?? 0, sessions: metrics['sessions.total'] ?? 0, quests: metrics['quests.completed'] ?? 0 }
   const energy = energyBalance(energyEarn, state.arena.claims)
 
   return {
@@ -863,7 +893,9 @@ export function computeGame(raw: GameInput): GameSnapshot {
       energyCap: nowRules.energy.cap,
       energyEarned: energy.earnedTotal,
       gearScore: gs,
-      hero: heroCombat({ str: stats.str.score, dex: stats.dex.score, con: stats.con.score, level: level.level, gear: gs }),
+      hero: heroCombat({ str: stats.str.exact, dex: stats.dex.exact, con: stats.con.exact, level: level.level, gear: gs, training }),
+      training,
+      energyDebt: energy.debt,
       stage: state.arena.stage,
       maxStage: state.arena.maxStage,
       fights: state.arena.fights,
@@ -905,7 +937,7 @@ export function metaTimelines(input: GameInput, levelTimes: Record<number, strin
   const maxLevel = Math.max(1, ...Object.keys(levelTimes).map(Number))
   for (let L = 1; L <= maxLevel; L++) tl.level.push(L === 1 ? '0000-01-01T00:00:00.000Z' : levelTimes[L])
   // gp.earned: GP earned outside achievements; one timeline slot per catalog threshold.
-  const earned = ledger.filter(e => e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:')).sort((a, b) => cmp(a.at, b.at))
+  const earned = ledger.filter(e => e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:') && !e.source.endsWith(':void')).sort((a, b) => cmp(a.at, b.at))
   const gpThresholds = ACHIEVEMENTS.filter(d => d.metric === 'gp.earned').map(d => d.threshold).sort((a, b) => a - b)
   let sum = 0, ti = 0
   for (const e of earned) { sum += e.amount; while (ti < gpThresholds.length && sum >= gpThresholds[ti]) { tl['gp.earned'][ti] = e.at; ti++ } }

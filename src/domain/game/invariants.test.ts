@@ -369,9 +369,25 @@ describe('arena', () => {
     expect(strong.claim.stageAfter).toBeGreaterThan(weak.claim.stageAfter)
   })
 
-  it('retreats after repeated losses and keeps the rest of the energy', () => {
-    const run = runArena({ userId: 'u', arena: { stage: 200, progress: 0, fights: 0, maxStage: 200, claims: [] }, hero, energy: 50, at: 't' })
-    expect(run.claim.fights).toBe(ARENA.retreatAfterLosses)
+  it('falls back a stage after losses, but never past a beaten boss, where it rests', () => {
+    // Hopeless at 205: two losses per stage down to 201 (just after boss 200), then three and stop.
+    const run = runArena({ userId: 'u', arena: { stage: 205, progress: 0, fights: 0, maxStage: 205, claims: [] }, hero, energy: 50, at: 't' })
+    expect(run.claim.stageAfter).toBe(201)
+    expect(run.claim.fights).toBe(4 * ARENA.fallAfterLosses + ARENA.retreatAfterLosses)
+    expect(run.log.filter(l => l.fell)).toHaveLength(4)
+  })
+
+  it('one loss to a boss falls back one stage, a few wins short of a rematch', () => {
+    const run = runArena({ userId: 'u', arena: { stage: 200, progress: 0, fights: 0, maxStage: 200, claims: [] }, hero, energy: 1, at: 't' })
+    expect(run.claim).toMatchObject({ stageAfter: 199, progressAfter: ARENA.winsPerStage - ARENA.winsToRetryBoss, losses: 1 })
+  })
+
+  it('every logged session makes the hero stronger', () => {
+    const p = { str: 14, dex: 13, con: 12, level: 5, gear: 10 }
+    const t = { strength: 20, climbing: 20, sessions: 40, quests: 30 }
+    const base = heroCombat({ ...p, training: t })
+    expect(heroCombat({ ...p, training: { ...t, strength: 21, sessions: 41 } }).atk).toBeGreaterThan(base.atk)
+    expect(heroCombat({ ...p, training: { ...t, climbing: 21, sessions: 41 } }).atk).toBeGreaterThan(base.atk)
   })
 
   it('zones never run out: stages past the last authored zone get generated zones', () => {
@@ -400,7 +416,7 @@ describe('arena', () => {
     const ctx = () => ({ userId: 'u', now: inp.now, today: inp.today, snapshot: computeGame({ ...inp, state }) })
     let state = emptyGameState()
     const energy = ctx().snapshot.arena.energy
-    expect(energy).toBe(RULESET_V1.energy.cap)
+    expect(energy).toBe(rulesFor(inp.today).energy.cap)
     state = applyGameAction(state, { type: 'arenaFight' }, ctx())
     const after = ctx().snapshot
     expect(state.arena.fights).toBeGreaterThan(0)

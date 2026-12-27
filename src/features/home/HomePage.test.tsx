@@ -270,7 +270,10 @@ describe('HomePage', () => {
     } as unknown as ActiveWorkoutBundle
     useActiveWorkout.mockReturnValue({ data: twoDay, isLoading: false })
     render(<HomePage />)
+    // Skipping cannot be undone, so it takes a second tap.
     fireEvent.click(screen.getByRole('button', { name: 'Skip day' }))
+    expect(advanceMutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Tap again to skip' }))
     expect(advanceMutate).toHaveBeenCalledWith({ program: twoDay.program, cursor: twoDay.cursor, trainingMaxes: twoDay.trainingMaxes })
   })
 
@@ -286,7 +289,7 @@ describe('HomePage', () => {
     useActiveWorkout.mockReturnValue({ data: twoDay, isLoading: false })
     render(<HomePage />)
     fireEvent.click(screen.getByRole('button', { name: 'Do a different day' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.click(screen.getByRole('button', { name: '2. Send' }))
     expect(setDayMutate).toHaveBeenCalledWith({ cursor: twoDay.cursor, dayIndex: 1 })
   })
 })

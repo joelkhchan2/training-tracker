@@ -1,5 +1,6 @@
 import { useLogMenuOptions } from './logMenu'
 import type { LogMenuExclusion } from './logMenu'
+import { NavIcon, type NavIconName } from './NavIcon'
 
 export interface LogMenuSheetProps {
   open: boolean
@@ -11,7 +12,7 @@ export interface LogMenuSheetProps {
 }
 
 /** Bottom sheet of "+ Log" options (Strength/Home workout/Cardio/Climbing), gated by enabled disciplines.
- *  Shared between the Home-screen FAB (AppLayout) and the in-session header button on the
+ *  Shared between the tab bar's + button (AppLayout) and the in-session header button on the
  *  full-screen Workout/Climbing/Cardio pages, so starting a second discipline mid-session
  *  (e.g. logging a lift while a climbing session is in progress) works the same everywhere —
  *  each discipline's draft is a separate store, so switching screens never loses the other
@@ -21,17 +22,18 @@ export function LogMenuSheet({ open, onClose, exclude }: LogMenuSheetProps) {
   if (!open) return null
   return (
     <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={onClose}>
-      <div className="mx-auto w-full max-w-md space-y-2 rounded-t-2xl bg-surface p-4" onClick={(e) => e.stopPropagation()}>
+      <div className="mx-auto w-full max-w-md space-y-2 rounded-t-2xl bg-surface p-4" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 1rem)' }} onClick={(e) => e.stopPropagation()}>
         {options.map((opt) => (
           <button
             key={opt.id}
             type="button"
-            className="w-full rounded-xl border border-border bg-bg py-3 text-text"
+            className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-bg px-4 text-left font-medium text-text"
             onClick={() => {
               onClose()
               opt.onSelect()
             }}
           >
+            <NavIcon name={opt.id === 'home' ? 'homeWorkout' : (opt.discipline as NavIconName)} className="shrink-0 text-accent" />
             {opt.label}
           </button>
         ))}

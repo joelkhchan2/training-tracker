@@ -6,29 +6,32 @@ import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinat
 import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
-import { NumberField } from '../../components/ui/NumberField'
+import { OfflineNote } from '../../components/ui/OfflineNote'
+import { DateField } from '../../components/ui/DateField'
 import { Textarea } from '../../components/ui/Textarea'
-import { cn } from '../../lib/cn'
-import { formatVGrade, normalizeClimbingEntries, shapeSetForSave } from '../../domain'
-import type { Cursor } from '../../domain'
+import { formatVGrade, normalizeClimbingEntries, isLoggableDate, localDateString, shapeSetForSave } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useProfile } from '../../data/profile'
 import { useActiveWorkout } from '../../data/queries'
-import { buildSavePlan, planTrainingMaxBump, useSaveWorkout } from '../../data/mutations'
-import type { TrainingMaxUpdate } from '../../data/mutations'
+import { planDayAdvance, programDayOf } from '../../data/programDay'
+import { useSaveWorkout } from '../../data/mutations'
 import type { WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { useLogClimbing } from '../../data/logClimbing'
 import { useClimbingDraft } from './climbingDraftStore'
+import { GRADES } from './grades'
+import { GradeLogger } from './GradeLogger'
+import { ProgramDayCheckbox } from '../shell/ProgramDayCheckbox'
+import { SavedScreen } from '../game/SavedScreen'
+import { useGameBefore, type SavedMark } from '../game/useGameBefore'
 import { LogMenuSheet } from '../shell/LogMenuSheet'
+import { planFinish } from '../workout/finishPlan'
 import { useSessionStore } from '../workout/sessionStore'
 import { ExerciseCard } from '../workout/ExerciseCard'
 import { ExercisePickerSheet } from '../workout/ExercisePickerSheet'
 import { SessionMetaCard } from '../workout/SessionMetaCard'
 import { reorderFromDragEnd } from '../workout/dragReorder'
 import type { PickedExercise } from '../programs/ExercisePicker'
-
-const GRADES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 export function ClimbingLogPage() {
   const nav = useNavigate()
@@ -46,13 +49,14 @@ export function ClimbingLogPage() {
   const entries = useClimbingDraft((s) => s.entries)
   const notes = useClimbingDraft((s) => s.notes)
   const date = useClimbingDraft((s) => s.date)
-  const patch = useClimbingDraft((s) => s.patch)
   const setNotes = useClimbingDraft((s) => s.setNotes)
   const setDate = useClimbingDraft((s) => s.setDate)
   const ensureStarted = useClimbingDraft((s) => s.ensureStarted)
   const resetDraft = useClimbingDraft((s) => s.reset)
   const [error, setError] = useState<string | null>(null)
-  const [pr, setPr] = useState<{ newMax: number; prevMax: number | null } | null>(null)
+  const gameBefore = useGameBefore()
+  const [saved, setSaved] = useState<(SavedMark & { doneTo: string; pr: { newMax: number; prevMax: number | null } | null }) | null>(null)
+  const [countAsDay, setCountAsDay] = useState(true)
   const [logMenuOpen, setLogMenuOpen] = useState(false)
 
   // A mixed day: exercises can be added right here as their own cards alongside the climbing
@@ -66,6 +70,7 @@ export function ClimbingLogPage() {
   const sessionExercises = useSessionStore((s) => s.exercises)
   const sessionClientId = useSessionStore((s) => s.clientId)
   const sessionStartedAt = useSessionStore((s) => s.startedAt)
+  const sessionLastActivityAt = useSessionStore((s) => s.lastActivityAt)
   const sessionNotes = useSessionStore((s) => s.notes)
   const sessionBodyWeight = useSessionStore((s) => s.bodyWeight)
   const startAdHocSession = useSessionStore((s) => s.startAdHoc)
@@ -150,7 +155,8 @@ export function ClimbingLogPage() {
       return
     }
 
-    const now = new Date()
+    // The same rules as the workout screen: a draft left open for days never gets a 40-hour duration.
+    const finish = planFinish(sessionExercises, sessionStartedAt, sessionLastActivityAt ?? null, new Date())
     const session: WorkoutSessionInput = {
       discipline: 'strength',
       session_type: 'Ad-hoc workout',
@@ -160,12 +166,8 @@ export function ClimbingLogPage() {
       status: 'completed',
       notes: sessionNotes.trim() || null,
       body_weight: sessionBodyWeight,
-      ...(sessionStartedAt
-        ? {
-            duration_minutes: Math.round((now.getTime() - new Date(sessionStartedAt).getTime()) / 60000),
-            start_time: sessionStartedAt,
-            end_time: now.toISOString(),
-          }
+      ...(sessionStartedAt && finish.date === date
+        ? { duration_minutes: finish.durationMinutes, start_time: sessionStartedAt, end_time: finish.endTime }
         : {}),
     }
 
@@ -191,8 +193,10 @@ export function ClimbingLogPage() {
   )
   const valid = payload.length > 0
 
-  // Where a successful save lands: Home in program-linked mode (so the advanced cursor shows), History otherwise.
-  const successDest = programLinked ? '/' : '/history'
+  // Logged from the + menu on a climbing day: this is that day's session unless the user says no.
+  const day = programDayOf(bundle, 'climbing')
+  const offerDay = !programLinked && !!day && date === localDateString()
+  const counts = programLinked || (offerDay && countAsDay)
 
   async function handleSave() {
     if (!valid && !hasExercises) {
@@ -200,6 +204,9 @@ export function ClimbingLogPage() {
       return
     }
     setError(null)
+    // Where Done leads: Home when the program moves on (so the next day shows), else History. Decided
+    // now, because once saved the program's current day is already the next one.
+    const doneTo = counts ? '/' : '/history'
 
     if (hasExercises) {
       try {
@@ -211,25 +218,13 @@ export function ClimbingLogPage() {
     }
 
     if (!valid) {
-      nav(successDest)
+      setSaved({ before: gameBefore, savedAt: Date.now(), doneTo, pr: null })
       return
     }
 
-    // ONE snapshot at Save-press drives both the guard and the plan (they can never disagree).
-    let advance: { nextCursor: Cursor; lastAdvanceKey: string; trainingMaxUpdates: TrainingMaxUpdate[] } | undefined
-    if (programLinked && bundle) {
-      const { program, cursor } = bundle
-      const dayDiscipline = program.days[cursor.dayIndex]?.discipline ?? 'strength'
-      if (dayDiscipline === 'climbing') {
-        const plan = buildSavePlan(program, cursor)
-        advance = {
-          nextCursor: plan.nextCursor,
-          lastAdvanceKey: plan.lastAdvanceKey,
-          trainingMaxUpdates: planTrainingMaxBump(program, cursor, bundle.trainingMaxes),
-        }
-      }
-      // else: cursor drifted onto a non-climbing day -> fall back to ad-hoc (log, no advance).
-    }
+    // One snapshot at Save-press, so the guard and the plan can never disagree. If the cursor moved
+    // on to a non-climbing day, this is logged without advancing.
+    const advance = counts ? planDayAdvance(bundle, 'climbing') : undefined
 
     const clientId = ensureStarted()
     logClimbing.mutate(
@@ -237,33 +232,30 @@ export function ClimbingLogPage() {
       {
         onSuccess: (res) => {
           // Clear the persisted draft first so the next log starts blank and a killed-app-then-
-          // reopen can't resurrect an already-saved session. The PR screen reads its own local
-          // state, so clearing the draft here doesn't affect it.
+          // reopen can't resurrect an already-saved session. The saved screen has its own state.
           resetDraft()
-          if (res.newMaxGrade != null) setPr({ newMax: res.newMaxGrade, prevMax: res.previousMaxGrade })
-          else nav(successDest)
+          setSaved({ before: gameBefore, savedAt: Date.now(), doneTo, pr: res.newMaxGrade != null ? { newMax: res.newMaxGrade, prevMax: res.previousMaxGrade } : null })
         },
         onError: () => setError('Could not save. Please try again.'),
       },
     )
   }
 
-  if (pr) {
+  if (saved) {
     return (
-      <AppShell title="New personal record">
-        <Card className="space-y-3 text-center">
-          <p className="text-4xl">🎉</p>
-          <p className="text-lg font-semibold text-text">New max grade — V{pr.newMax}!</p>
-          {pr.prevMax != null ? <p className="text-sm text-muted">Up from V{pr.prevMax}.</p> : null}
-        </Card>
-        <Button fullWidth onClick={() => nav(successDest)}>Continue</Button>
-      </AppShell>
+      <SavedScreen
+        title={saved.pr ? `New max grade: V${saved.pr.newMax}!` : 'Climbing saved'}
+        detail={saved.pr?.prevMax != null ? `Up from V${saved.pr.prevMax}.` : undefined}
+        saved={saved}
+        doneTo={saved.doneTo}
+      />
     )
   }
 
   return (
     <AppShell
       title="Log climbing"
+      onBack={() => nav('/')}
       right={
         <button
           type="button"
@@ -276,72 +268,7 @@ export function ClimbingLogPage() {
       }
     >
       <div className="space-y-4">
-        <Card className="space-y-3">
-          <p className="text-sm text-muted">Attempts &amp; sends per grade</p>
-          {/* Each grade logs new problems and repeats (problems already sent on an earlier day)
-              side by side. Repeats are still training load, but only new problems measure
-              progress, so they are counted apart. */}
-          <div className="space-y-3">
-            {GRADES.map((g) => {
-              const e = entries[g]
-              const counts = {
-                attempts: e?.attempts ?? 0,
-                sends: e?.sends ?? 0,
-                repeatAttempts: e?.repeatAttempts ?? 0,
-                repeatSends: e?.repeatSends ?? 0,
-              }
-              const active = Object.values(counts).some((v) => v > 0)
-              const grade = formatVGrade(g)
-              const columns = [
-                { heading: 'New', attempts: 'attempts', sends: 'sends', prefix: grade },
-                { heading: 'Repeat', attempts: 'repeatAttempts', sends: 'repeatSends', prefix: `${grade} repeat` },
-              ] as const
-              return (
-                <div
-                  key={g}
-                  className={cn(
-                    'space-y-2 rounded-2xl border p-3',
-                    active ? 'border-accent bg-accent/10' : 'border-border bg-bg',
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xl font-extrabold text-text">{grade}</span>
-                    {active ? <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-accent" /> : null}
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    {columns.map((col) => (
-                      <div key={col.heading} className="space-y-2">
-                        <span className="block text-xs font-semibold text-text">{col.heading}</span>
-                        <div>
-                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Attempts</span>
-                          <NumberField
-                            label={`${col.prefix} attempts`}
-                            labelClassName="sr-only"
-                            value={counts[col.attempts]}
-                            onChange={(v) => patch(g, col.attempts, v)}
-                            min={0}
-                            compact
-                          />
-                        </div>
-                        <div>
-                          <span className="block text-[10px] font-medium uppercase tracking-wide text-muted">Sends</span>
-                          <NumberField
-                            label={`${col.prefix} sends`}
-                            labelClassName="sr-only"
-                            value={counts[col.sends]}
-                            onChange={(v) => patch(g, col.sends, v)}
-                            min={0}
-                            compact
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </Card>
+        <GradeLogger />
 
         <Card className="space-y-3">
           <p className="text-sm text-muted">Exercises</p>
@@ -381,23 +308,16 @@ export function ClimbingLogPage() {
         </Card>
 
         <Card className="space-y-4">
-          <div className="flex flex-col gap-2">
-            <label htmlFor="climb-date" className="text-sm font-medium text-muted">Date</label>
-            <input
-              id="climb-date"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="h-12 w-full rounded-xl border border-border bg-surface px-4 text-base text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            />
-          </div>
+          <DateField value={date} onChange={setDate} hint={valid && date !== localDateString() ? 'These climbs are from another day. Change the date if that is wrong.' : undefined} />
+          {offerDay ? <ProgramDayCheckbox dayName={day.name} checked={countAsDay} onChange={setCountAsDay} /> : null}
           <Textarea label="Notes (optional)" value={notes} onChange={setNotes} rows={3} />
         </Card>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+        <OfflineNote show={logClimbing.isPaused || saveWorkout.isPaused} />
         <Button
           fullWidth
           onClick={handleSave}
-          disabled={(!valid && !hasExercises) || logClimbing.isPending || saveWorkout.isPending || bundleResolving}
+          disabled={(!valid && !hasExercises) || logClimbing.isPending || saveWorkout.isPending || bundleResolving || !isLoggableDate(date)}
         >
           {logClimbing.isPending || saveWorkout.isPending ? 'Saving…' : 'Save'}
         </Button>

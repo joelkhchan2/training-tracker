@@ -6,7 +6,7 @@ export function arenaOdds(s: GameSnapshot): { now: number; vsBoss: number; boss:
   const a = s.arena
   const boss = monsterFor(nextBossStage(a.stage))
   const vsBoss = winChance(a.hero, boss)
-  const params = { str: s.stats.str.score, dex: s.stats.dex.score, con: s.stats.con.score, level: s.level.level, gear: a.gearScore }
+  const params = { str: s.stats.str.exact, dex: s.stats.dex.exact, con: s.stats.con.exact, level: s.level.level, gear: a.gearScore, training: a.training, strBasis: s.stats.strBasis }
   const ups = upgradeOdds(params, boss).map(u => ({ ...u, gain: u.chance - vsBoss })).sort((x, y) => y.gain - x.gain)
   return { now: winChance(a.hero, monsterFor(a.stage)), vsBoss, boss, ups }
 }

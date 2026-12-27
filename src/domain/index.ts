@@ -1,4 +1,6 @@
 export * from './types'
+export * from './localDate'
+export * from './climbingProgress'
 export * from './programDraft'
 export * from './oneRepMax'
 export * from './weight'

@@ -81,6 +81,8 @@ export function SettingsPage() {
   const restTimerDefaultSeconds = usePrefs(s => s.restTimerDefaultSeconds)
   const restTimerHaptics = usePrefs(s => s.restTimerHaptics)
   const showRpe = usePrefs(s => s.showRpe)
+  const gameSounds = usePrefs(s => s.gameSounds)
+  const setGameSounds = usePrefs(s => s.setGameSounds)
   const autoFillSets = usePrefs(s => s.autoFillSets)
   const setWeekStartDay = usePrefs(s => s.setWeekStartDay)
   const setRestTimerDefaultSeconds = usePrefs(s => s.setRestTimerDefaultSeconds)
@@ -311,6 +313,16 @@ export function SettingsPage() {
               aria-label="Show RPE when logging sets"
               checked={showRpe}
               onChange={(e) => setShowRpe(e.target.checked)}
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-text">Game sound effects</span>
+            <input
+              type="checkbox"
+              aria-label="Game sound effects"
+              checked={gameSounds}
+              onChange={(e) => setGameSounds(e.target.checked)}
             />
           </label>
 

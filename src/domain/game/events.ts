@@ -220,12 +220,16 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
 }
 
 /** Event rows for one action. A chest open gets a deterministic id (`open:<chest>`), so a second
- *  device opening the same chest collides on the primary key and the whole insert is rejected;
+ *  device opening the same chest (or buying the same shop item) collides on the primary key and the whole insert is rejected;
  *  everything else is keyed by the action's batch id plus a zero-padded index, so a network retry
  *  of the same batch is rejected as a duplicate instead of applied twice. */
-export function eventsForAction(deltas: GameDelta[], at: string, batchId: string): GameEvent[] {
+export function eventsForAction(deltas: GameDelta[], at: string, batchId: string, gameStart: string | null = null): GameEvent[] {
+  // Namespaced per game (chest keys already are), so a new game started the same day can wager or
+  // buy again without colliding with the old game's rows.
+  const g = gameStart ? `${gameStart}/` : ''
   return deltas.map((delta, i) => ({
-    id: delta.t === 'opened' ? `open:${delta.key}` : delta.t === 'wager' ? `wager:${delta.wager.week}:${delta.wager.date}` : `${batchId}:${String(i).padStart(3, '0')}`,
+    id: delta.t === 'opened' ? `open:${delta.key}` : delta.t === 'wager' ? `wager:${g}${delta.wager.week}:${delta.wager.date}`
+      : delta.t === 'purchase' && delta.p.kind === 'gear' && delta.p.ref ? `buy:${g}${delta.p.ref}` : `${batchId}:${String(i).padStart(3, '0')}`,
     at,
     delta,
   }))

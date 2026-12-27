@@ -1,4 +1,4 @@
-import { applyArenaRun, runArena } from './arena'
+import { bestLoadout, applyArenaRun, runArena } from './arena'
 import { addDays, weekStart } from './dates'
 import { rulesFor } from './rules'
 import { enchantItem, openChest, rollAffix, sellValue, slotsForItem } from './loot'
@@ -15,11 +15,13 @@ export type GameAction =
   /** Open up to `max` waiting chests in order (no animation), for big backlogs. */
   | { type: 'openMany'; max: number }
   | { type: 'equip'; itemId: string; slot?: EquipSlot }
+  | { type: 'equipBest' }
   | { type: 'unequip'; slot: EquipSlot }
   | { type: 'sell'; itemId: string }
   /** Sell every unequipped item at or below a rarity (inventory upkeep). */
   | { type: 'sellMany'; maxRarity: Rarity }
-  | { type: 'buyGear'; index: number }
+  /** `itemId` is the offer the player saw: if the shop has changed since, nothing is bought. */
+  | { type: 'buyGear'; index: number; itemId?: string; price?: number }
   | { type: 'buyConsumable'; kind: 'reroll_token' | 'enchant_scroll' | 'streak_freeze' | 'chest' }
   | { type: 'rerollShop'; payWith: 'token' | 'gp' }
   | { type: 'enchant'; itemId: string }
@@ -36,7 +38,9 @@ export interface ActionContext { userId: string; now: string; today: string; sna
 
 /** Shop state for today (a new day resets rerolls and purchases). */
 export function shopForToday(state: GameState, today: string): NonNullable<GameState['shop']> {
-  return state.shop && state.shop.date === today ? state.shop : { date: today, rerolls: 0, bought: [] }
+  // A stored date after today means the local date moved back (travel west): keep that shop, or its
+  // paid rerolls would be charged and then ignored.
+  return state.shop && state.shop.date >= today ? state.shop : { date: today, rerolls: 0, bought: [] }
 }
 
 /** Pure reducer: returns the next persisted state, or throws GameActionError. */
@@ -59,7 +63,7 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     case 'openMany': {
       const chests = snapshot.unopenedChests.slice(0, clamp(Math.floor(action.max), 1, 100))
       if (chests.length === 0) throw new GameActionError('No chests to open.')
-      return chests.reduce((s, c) => openOne(s, c, ctx), state)
+      return chests.reduce((s, c, i) => openOne(s, c, { ...ctx, now: new Date(Date.parse(now) + i).toISOString() }), state) // 1 ms apart: opening order must survive the log, or the bad-luck counter changes
     }
     case 'equip': {
       const item = findItem(action.itemId)
@@ -73,6 +77,11 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       if (already) log.push({ slot: already, itemId: null, at: now })
       log.push({ slot, itemId: item.id, at: now })
       return { ...state, equipLog: log }
+    }
+    case 'equipBest': {
+      const changes = bestLoadout(snapshot)
+      if (changes.length === 0) return state
+      return { ...state, equipLog: [...state.equipLog, ...changes.map(c => ({ slot: c.slot, itemId: c.itemId, at: now }))] }
     }
     case 'unequip': {
       if (!snapshot.equipped[action.slot]) return state
@@ -100,8 +109,9 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'buyGear': {
       const shop = shopForToday(state, today)
-      const offers = gearStock({ userId, date: today, rerolls: shop.rerolls, ilvl: snapshot.level.level, discountPct: snapshot.bonuses.shop_discount, bought: shop.bought, now })
+      const offers = gearStock({ userId, date: shop.date, rerolls: shop.rerolls, ilvl: snapshot.level.level, discountPct: snapshot.bonuses.shop_discount, bought: shop.bought, now })
       const offer = offers.find(o => o.index === action.index)
+      if (offer && ((action.itemId && offer.item.id !== action.itemId) || (action.price != null && offer.price > action.price))) throw new GameActionError('The shop has changed since you opened it. Have another look; nothing was charged.')
       if (!offer || offer.sold) throw new GameActionError('That item is no longer for sale.')
       if (snapshot.gp < offer.price) throw new GameActionError('Not enough GP.')
       return {
@@ -123,10 +133,10 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'rerollShop': {
       const shop = shopForToday(state, today)
-      const next = { ...state, shop: { date: today, rerolls: shop.rerolls + 1, bought: [] } }
+      const next = { ...state, shop: { date: shop.date, rerolls: shop.rerolls + 1, bought: [] } }
       if (action.payWith === 'token') {
         if (snapshot.rerollTokens < 1) throw new GameActionError('No reroll tokens.')
-        return { ...next, tokenUses: [...state.tokenUses, { at: now, kind: 'reroll', ref: `shop:${today}:${shop.rerolls}` }] }
+        return { ...next, tokenUses: [...state.tokenUses, { at: now, kind: 'reroll', ref: `shop:${shop.date}:${shop.rerolls}` }] }
       }
       const cost = shopRerollGpCost(shop.rerolls)
       if (snapshot.gp < cost) throw new GameActionError('Not enough GP.')
@@ -147,7 +157,8 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     case 'reforge': {
       const item = findItem(action.itemId)
       if (snapshot.rerollTokens < 1) throw new GameActionError('No reroll tokens.')
-      const reforged = withVersion(reforgeItem(userId, item), item, now)
+      // Also brings an old favourite up to the hero's level, so tokens stay useful late.
+      const reforged = { ...withVersion(reforgeItem(userId, item), item, now), ilvl: Math.max(item.ilvl, snapshot.level.level) }
       return {
         ...state,
         items: state.items.map(i => (i.id === item.id ? reforged : i)),
@@ -182,10 +193,12 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
     }
     case 'placeWager': {
       const week = weekStart(today)
-      const max = rulesFor(today).wager.maxStake
+      const { maxStake: max, minSessionsLeft = 1 } = rulesFor(today).wager
+      const left = snapshot.weeklyStreak.goal - snapshot.weeklyStreak.thisWeekSessions
       const stake = Math.round(action.stake)
       if (state.wagers.some(w => w.week === week)) throw new GameActionError('You already have a wager this week.')
       if (snapshot.weeklyStreak.thisWeekSessions >= snapshot.weeklyStreak.goal) throw new GameActionError("This week's goal is already met. Wager next week.")
+      if (left < Math.min(minSessionsLeft, snapshot.weeklyStreak.goal)) throw new GameActionError(`Too late to wager: place it with at least ${minSessionsLeft} sessions still to go.`)
       if (!(stake >= 1 && stake <= max)) throw new GameActionError(`Stake between 1 and ${max} GP.`)
       if (snapshot.gp < stake) throw new GameActionError('Not enough GP.')
       return { ...state, wagers: [...state.wagers, { week, stake, at: now, date: today }] }

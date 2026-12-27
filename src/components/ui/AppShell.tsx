@@ -40,7 +40,7 @@ export function AppShell({ title, right, onBack, children, className }: AppShell
       </header>
       <main
         className={cn('flex-1 px-4 py-4', className)}
-        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 4rem)' }}
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 5.5rem)' }}
       >
         <div className="mx-auto w-full max-w-md">{children}</div>
       </main>

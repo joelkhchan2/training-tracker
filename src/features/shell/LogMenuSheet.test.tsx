@@ -59,12 +59,12 @@ describe('LogMenuSheet', () => {
     expect(s.adhoc).toBe(true)
   })
 
-  it('picking Strength with an active in-progress session routes Home instead of wiping it', () => {
+  it('picking Strength with an active in-progress session resumes it instead of wiping it', () => {
     useSessionStore.getState().startAdHoc({ clientId: 'existing', startedAt: '2026-01-01T00:00:00Z' })
     useSessionStore.getState().addExercise({ exerciseName: 'Squat', kind: 'strength' })
     render(<LogMenuSheet open onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Strength workout' }))
-    expect(nav).toHaveBeenCalledWith('/')
+    expect(nav).toHaveBeenCalledWith('/workout')
     expect(useSessionStore.getState().clientId).toBe('existing')
     expect(useSessionStore.getState().exercises).toHaveLength(1)
   })

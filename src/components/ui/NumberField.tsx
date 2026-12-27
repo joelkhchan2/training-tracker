@@ -24,6 +24,8 @@ export interface NumberFieldProps {
   /** Shrinks the steppers/input for a dense grid of fields (e.g. climbing's per-grade
    *  attempts/sends bubbles) without affecting the default size used everywhere else. */
   compact?: boolean
+  /** Whole numbers only (reps, attempts): a typed decimal part is dropped. */
+  integer?: boolean
 }
 
 // A *complete* number: digits, an optional leading '-', an optional '.digits'
@@ -68,6 +70,7 @@ export function NumberField({
   inputClassName,
   labelClassName,
   compact = false,
+  integer = false,
 }: NumberFieldProps) {
   const autoId = useId()
   const inputId = id ?? autoId
@@ -89,7 +92,8 @@ export function NumberField({
     setFocused(true)
   }
 
-  const handleTextChange = (raw: string) => {
+  const handleTextChange = (typed: string) => {
+    const raw = integer ? typed.replace(/[.,].*$/, '') : typed
     setBuffer(raw)
     // A change event can't fire without the input having focus — treat it as
     // such even if a `focus` event wasn't separately observed (e.g. a
@@ -141,11 +145,11 @@ export function NumberField({
         <input
           id={inputId}
           type="text"
-          inputMode="decimal"
+          inputMode={integer ? 'numeric' : 'decimal'}
           value={display}
           placeholder="0"
           disabled={disabled}
-          onFocus={handleFocus}
+          onFocus={(event) => { handleFocus(); event.currentTarget.select() }}
           onBlur={handleBlur}
           onChange={(event) => handleTextChange(event.target.value)}
           className={cn(

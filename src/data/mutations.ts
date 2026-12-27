@@ -159,11 +159,13 @@ export function buildProgressionUpdates(
     )
 
     let allWorkingSetsMet = true
+    const loggedWeights: number[] = []
     let amrapReps = 0
     let targetReps = 0
 
     ex.scheme.sets.forEach((prescribed, i) => {
       const logged = byPrescriptionIndex.get(i)
+      if (logged?.weight) loggedWeights.push(logged.weight)
       if (prescribed.amrap) {
         amrapReps = logged?.reps ?? 0
         targetReps = prescribed.targetReps ?? prescribed.reps
@@ -175,8 +177,18 @@ export function buildProgressionUpdates(
     const key = ex.tmKey ?? ex.exerciseName
     const current = workingWeights[key] ?? { weight: 0, fails: 0 }
 
+    // Progress from the load actually lifted, not just the stored one: doing every set heavier
+    // than planned moves the base up; doing them lighter than planned is not a success at the
+    // planned weight. A lift with no stored weight yet starts from what was logged.
+    const lifted = loggedWeights.length === ex.scheme.sets.length ? Math.min(...loggedWeights) : null
+    let currentWeight = current.weight
+    if (lifted != null && allWorkingSetsMet) {
+      if (lifted > currentWeight || currentWeight === 0) currentWeight = lifted
+      else if (lifted < currentWeight) allWorkingSetsMet = false
+    }
+
     const outcome = applyLinearProgression(ex.scheme.progression, {
-      currentWeight: current.weight,
+      currentWeight,
       fails: current.fails,
       allWorkingSetsMet,
       amrapReps,
@@ -223,6 +235,10 @@ export interface SaveWorkoutInput {
   /** True for an off-program ad-hoc session (the "+ Log" blank strength workout): the sets are
    *  saved but the program cursor is NOT advanced and no progression / TM bump is applied. */
   adhoc?: boolean
+  /** False when the program has already moved past the day this session was started on (the day
+   *  was skipped, or done elsewhere, while the workout was open): sets and progression are saved
+   *  but the cursor is left alone, so finishing late can never skip a day. Default true. */
+  advance?: boolean
 }
 
 export interface SaveWorkoutResult {
@@ -245,11 +261,11 @@ export function useSaveWorkout() {
   const queryClient = useQueryClient()
 
   return useMutation<SaveWorkoutResult, Error, SaveWorkoutInput>({
-    mutationFn: async ({ clientId, session, sets, progressionSets, program, cursor, programId, progressionExercises, workingWeights, trainingMaxes, adhoc }) => {
+    mutationFn: async ({ clientId, session, sets, progressionSets, program, cursor, programId, progressionExercises, workingWeights, trainingMaxes, adhoc, advance = true }) => {
       const supabase = getSupabase()
 
       // An ad-hoc session is logged on its own: no cursor advance, no progression, no TM bump.
-      const plan = !adhoc && program && cursor ? buildSavePlan(program, cursor) : null
+      const plan = !adhoc && advance && program && cursor ? buildSavePlan(program, cursor) : null
 
       const { updates, outcomes } = !adhoc && programId && progressionExercises && workingWeights
         ? buildProgressionUpdates(programId, progressionExercises, progressionSets ?? sets, workingWeights)
@@ -289,6 +305,9 @@ export function useSaveWorkout() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseHistory'] })
+      queryClient.invalidateQueries({ queryKey: ['personalRecords'] })
       queryClient.invalidateQueries({ queryKey: ['game'] })
     },
   })

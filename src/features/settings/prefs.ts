@@ -18,6 +18,8 @@ export interface Prefs {
   restTimerDefaultSeconds: number
   restTimerHaptics: boolean
   showRpe: boolean
+  /** Sound effects in the game (battles, chests, rewards). Off by default: gyms have headphones. */
+  gameSounds: boolean
   /** Global default (true) for the carry-forward-when-editing behavior: editing a set's
    *  weight/reps/duration fills later not-yet-done sets that share the same prescribed target.
    *  Turn off to edit each set independently — see sessionStore's `updateSet`. */
@@ -42,6 +44,7 @@ export const DEFAULT_PREFS: Prefs = {
   restTimerDefaultSeconds: 120,
   restTimerHaptics: true,
   showRpe: true,
+  gameSounds: false,
   autoFillSets: true,
   autoFillSetsByExercise: {},
   exerciseNotes: {},
@@ -111,6 +114,7 @@ export function coercePrefs(p: Partial<Prefs>): Prefs {
         : DEFAULT_PREFS.restTimerDefaultSeconds,
     restTimerHaptics: typeof p.restTimerHaptics === 'boolean' ? p.restTimerHaptics : DEFAULT_PREFS.restTimerHaptics,
     showRpe: typeof p.showRpe === 'boolean' ? p.showRpe : DEFAULT_PREFS.showRpe,
+    gameSounds: typeof p.gameSounds === 'boolean' ? p.gameSounds : DEFAULT_PREFS.gameSounds,
     autoFillSets: typeof p.autoFillSets === 'boolean' ? p.autoFillSets : DEFAULT_PREFS.autoFillSets,
     autoFillSetsByExercise: coerceAutoFillMap(p.autoFillSetsByExercise),
     exerciseNotes: coerceNotesMap(p.exerciseNotes),

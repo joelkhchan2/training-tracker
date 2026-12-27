@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/useAuth'
 import { usePersonalRecords, filterSortRecords } from '../../data/personalRecords'
 import type { StrengthRecord, CardioRecord } from '../../data/personalRecords'
 import { formatPace, formatWeight } from '../../domain'
+import { ClimbingProgressCard } from './ClimbingProgressCard'
 import { usePrefs } from '../settings/usePrefs'
 
 function RecordCard({ r }: { r: StrengthRecord }) {
@@ -83,6 +84,7 @@ export function ProgressPage() {
   return (
     <AppShell title="Progress">
       <div className="space-y-6">
+        <ClimbingProgressCard userId={user?.id} />
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-text">Tools</h2>
           <button type="button" onClick={() => nav('/progress/calculator')} className="block w-full text-left">
