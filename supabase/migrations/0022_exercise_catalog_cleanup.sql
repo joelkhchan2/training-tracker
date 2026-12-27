@@ -1,6 +1,7 @@
 -- Clean-up of the shared exercise catalog (December 2026 review). Three things:
 --   1. adds the well-known lifts it lacked and fills in muscle, equipment, set type and popularity for
---      the standard ones, most of which had none (so nothing could rank or filter them);
+--      the standard ones: 13 of the most used (Squat, Pull-ups, Overhead Press...) had none, so nothing could
+--      rank or filter them, and 23 had the wrong set type;
 --   2. merges entries that are the same exercise under two names. Where one of the names is in someone's
 --      log, that name is the one kept; history of a merged name moves with it;
 --   3. lowers the popularity of everything else, so that it no longer sits on top of the standard lifts.
