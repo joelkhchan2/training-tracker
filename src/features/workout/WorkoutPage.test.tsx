@@ -12,13 +12,17 @@ import type { LinearProgressionConfig } from '../../domain/types'
 import type { ActiveWorkoutBundle } from '../../data/queries'
 import type { ExerciseListItem } from '../../data/exerciseCatalog'
 
-const { mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseSearch } = vi.hoisted(() => {
+const { usePersonalRecords, mockNavigate, useActiveWorkout, useSaveWorkout, mockMutate, mutateAsync, mockSwapMutate, useSwapProgramExercise, fetchLastSetsByExercise, useExerciseSearch } = vi.hoisted(() => {
   const mockMutate = vi.fn()
   const mockSwapMutate = vi.fn()
+  // The page awaits mutateAsync; tests settle it through the familiar onSuccess/onError pair.
+  const mutateAsync = (payload: unknown) => new Promise((resolve, reject) => { mockMutate(payload, { onSuccess: resolve, onError: reject }) })
   return {
+    mutateAsync,
+    usePersonalRecords: vi.fn((): { data: unknown } => ({ data: { strength: [], climbingMaxGrade: null, cardio: [] } })),
     mockNavigate: vi.fn(),
     useActiveWorkout: vi.fn(),
-    useSaveWorkout: vi.fn(() => ({ mutate: mockMutate, isPending: false })),
+    useSaveWorkout: vi.fn(() => ({ mutateAsync, isPending: false })),
     mockMutate,
     mockSwapMutate,
     useSwapProgramExercise: vi.fn(() => ({ mutate: mockSwapMutate, isPending: false })),
@@ -42,8 +46,12 @@ vi.mock('../../lib/useAuth', () => ({
   }),
 }))
 
+// What the session earned has its own tests (SessionRewards).
+vi.mock('../game/useGameBefore', () => ({ useGameBefore: () => null }))
+vi.mock('../game/SessionRewards', () => ({ SessionRewards: ({ doneTo }: { doneTo: string }) => <button onClick={() => mockNavigate(doneTo)}>Done</button> }))
 vi.mock('../../data/queries', () => ({ useActiveWorkout }))
 vi.mock('../../data/mutations', () => ({ useSaveWorkout }))
+vi.mock('../../data/personalRecords', () => ({ usePersonalRecords }))
 vi.mock('../../data/saveProgram', () => ({ useSwapProgramExercise }))
 // The in-session "+ Log" button (LogMenuSheet) reads enabled disciplines via useProfile
 // (react-query); this test harness has no QueryClientProvider, so stub it out.
@@ -109,7 +117,7 @@ const meta = {
   dayName: 'Squat Day',
   dayIndex: 0,
   clientId: 'client-123',
-  startedAt: '2026-07-12T00:00:00.000Z',
+  startedAt: new Date().toISOString(),
 }
 
 const bundle: ActiveWorkoutBundle = {
@@ -205,7 +213,7 @@ beforeEach(() => {
   useActiveWorkout.mockReset()
   useActiveWorkout.mockReturnValue({ data: bundle, isLoading: false })
   useSaveWorkout.mockReset()
-  useSaveWorkout.mockReturnValue({ mutate: mockMutate, isPending: false })
+  useSaveWorkout.mockReturnValue({ mutateAsync, isPending: false })
   vi.mocked(resolveExercisesByName).mockClear()
   vi.mocked(resolveExercisesByName).mockImplementation(async () => ({ 'Face Pulls': 'ex-facepulls' }))
   fetchLastSetsByExercise.mockReset()
@@ -322,15 +330,15 @@ describe('WorkoutPage', () => {
     expect(payload.session.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 
     // The three squat sets carry their logged weight; the two weightless-but-repped
-    // push-up sets are still included (bodyweight accessories), persisted with weight 0 and
+    // push-up sets are still included (bodyweight accessories), persisted with no weight (null, not 0 lb) and
     // resolved to the real push-up exercise_id from the bundle (never null — see the
     // no-null-exercise_id guard in handleFinish).
     expect(payload.sets).toEqual([
       { exercise_id: 'ex-squat', set_number: 1, weight: 300, reps: 5, duration_seconds: null, rpe: null, is_warmup: false, order_index: 0, prescription_index: 0 },
       { exercise_id: 'ex-squat', set_number: 2, weight: 155, reps: 5, duration_seconds: null, rpe: null, is_warmup: false, order_index: 1, prescription_index: 1 },
       { exercise_id: 'ex-squat', set_number: 3, weight: 175, reps: 3, duration_seconds: null, rpe: null, is_warmup: false, order_index: 2, prescription_index: 2 },
-      { exercise_id: 'ex-pushup', set_number: 1, weight: 0, reps: 10, duration_seconds: null, rpe: null, is_warmup: false, order_index: 3, prescription_index: 0 },
-      { exercise_id: 'ex-pushup', set_number: 2, weight: 0, reps: 10, duration_seconds: null, rpe: null, is_warmup: false, order_index: 4, prescription_index: 1 },
+      { exercise_id: 'ex-pushup', set_number: 1, weight: null, reps: 10, duration_seconds: null, rpe: null, is_warmup: false, order_index: 3, prescription_index: 0 },
+      { exercise_id: 'ex-pushup', set_number: 2, weight: null, reps: 10, duration_seconds: null, rpe: null, is_warmup: false, order_index: 4, prescription_index: 1 },
     ])
     // progressionSets excludes nothing here (neither exercise is adhoc) — it should equal sets.
     expect(payload.progressionSets).toEqual(payload.sets)
@@ -355,7 +363,7 @@ describe('WorkoutPage', () => {
     ])
   })
 
-  it('produces zero tonnage and no fabricated PR for a session containing only timed sets, and an empty progressionSets', () => {
+  it('produces zero tonnage and no fabricated PR for a session containing only timed sets, and an empty progressionSets', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
     useSessionStore.getState().setInputType(0, 'timed')
     useSessionStore.getState().updateSet(0, 0, { durationSeconds: 45 })
@@ -368,7 +376,7 @@ describe('WorkoutPage', () => {
     const [payload, options] = mockMutate.mock.calls[0]
     expect(payload.progressionSets).toEqual([])
 
-    act(() =>
+    await act(async () =>
       options.onSuccess({ sessionId: 'session-1', cycleComplete: false, nextCursor: bundle.cursor, progressionOutcomes: [], trainingMaxUpdates: [] }),
     )
 
@@ -392,7 +400,9 @@ describe('WorkoutPage', () => {
     ])
   })
 
-  it('shows the SummarySheet with tonnage and a detected PR on save success', () => {
+  it('shows the SummarySheet with tonnage and a detected PR on save success', async () => {
+    // The best comes from every logged set, not just the stored personal_records rows.
+    usePersonalRecords.mockReturnValue({ data: { strength: [{ exerciseName: 'Squat', bestE1rm: 250, bestVolume: 99999 }] } })
     useSessionStore.getState().startFromPrescription(prescription, meta)
     renderAtWorkout()
 
@@ -402,7 +412,7 @@ describe('WorkoutPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish workout' }))
 
     const [, options] = mockMutate.mock.calls[0]
-    act(() =>
+    await act(async () =>
       options.onSuccess({
         sessionId: 'session-1',
         cycleComplete: false,
@@ -414,8 +424,10 @@ describe('WorkoutPage', () => {
 
     expect(screen.getByRole('dialog', { name: 'Workout summary' })).toBeInTheDocument()
     // tonnage = 300*5 + 155*5 + 175*3 = 2800
+    // The session is cleared by the save itself, so closing the app here cannot re-save it.
+    expect(useSessionStore.getState().status).toBe('idle')
     expect(screen.getByText('2,800')).toBeInTheDocument()
-    expect(screen.getByText(/Squat — new e1RM 350 \(was 250\)/)).toBeInTheDocument()
+    expect(screen.getByText(/New record: Squat e1RM 350 \(was 250\)/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 
@@ -423,20 +435,65 @@ describe('WorkoutPage', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/')
   })
 
-  it('shows an error and keeps the session intact when the save mutation fails', () => {
+  it('shows an error and keeps the session intact when the save mutation fails', async () => {
     useSessionStore.getState().startFromPrescription(prescription, meta)
     renderAtWorkout()
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish workout' }))
 
     const [, options] = mockMutate.mock.calls[0]
-    act(() => options.onError(new Error('network down')))
+    await act(async () => options.onError(new Error('network down')))
 
     expect(screen.getByRole('alert')).toHaveTextContent('network down')
     expect(useSessionStore.getState().status).toBe('active')
     expect(useSessionStore.getState().clientId).toBe('client-123')
     expect(useSessionStore.getState().exercises[0].sets).toHaveLength(3)
     expect(screen.queryByRole('dialog', { name: 'Workout summary' })).not.toBeInTheDocument()
+  })
+})
+
+describe('WorkoutPage — finishing', () => {
+  const DAY = { cycle: 7, week: 2, dayIndex: 1 }
+  const start = (startedAt: string, cursor = DAY) =>
+    useSessionStore.getState().startFromPrescription(prescription, { ...meta, startedAt, programId: 'prog-fixture', cursor })
+  const finish = () => fireEvent.click(screen.getByRole('button', { name: 'Finish workout' }))
+
+  it('files a workout left open for two days under the day it was started, with no fake duration', () => {
+    const begun = new Date(Date.now() - 42 * 3_600_000)
+    start(begun.toISOString())
+    renderAtWorkout()
+    finish()
+    expect(mockMutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Save workout' }))
+    const local = `${begun.getFullYear()}-${String(begun.getMonth() + 1).padStart(2, '0')}-${String(begun.getDate()).padStart(2, '0')}`
+    expect(mockMutate.mock.calls[0][0].session).toMatchObject({ date: local, duration_minutes: null, end_time: null })
+  })
+
+  it('asks when only some sets are ticked, and can save just those', () => {
+    start(new Date().toISOString())
+    useSessionStore.getState().toggleDone(0, 0)
+    renderAtWorkout()
+    finish()
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 ticked set' }))
+    expect(mockMutate.mock.calls[0][0].sets).toHaveLength(1)
+  })
+
+  it('does not advance the program when it has moved past the day the workout was started on', () => {
+    start(new Date().toISOString(), { ...DAY, dayIndex: 9 })
+    renderAtWorkout()
+    finish()
+    expect(mockMutate.mock.calls[0][0]).toMatchObject({ advance: false, cursor: { dayIndex: 9 } })
+  })
+
+  it('refuses to save an empty workout and offers a discard', () => {
+    useSessionStore.getState().startAdHoc({ clientId: 'c', startedAt: new Date().toISOString() })
+    renderAtWorkout()
+    finish()
+    expect(screen.getByRole('alert')).toHaveTextContent('Nothing to save yet')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(useSessionStore.getState().status).toBe('idle')
+    expect(mockMutate).not.toHaveBeenCalled()
   })
 })
 
@@ -533,7 +590,7 @@ describe('WorkoutPage — save-path resolution of added exercises', () => {
     expect(payload.sets).toHaveLength(5) // 3 squat + 2 push-up; the face-pulls set is gone
 
     // The rest of the workout still saves — and the drop is surfaced to the user, not silent.
-    act(() =>
+    await act(async () =>
       options.onSuccess({ sessionId: 'session-drop', cycleComplete: false, nextCursor: bundle.cursor, progressionOutcomes: [], trainingMaxUpdates: [] }),
     )
     const alert = screen.getByRole('alert')
@@ -589,7 +646,7 @@ const linearMeta = {
   dayName: 'Squat Day',
   dayIndex: 0,
   clientId: 'client-lp',
-  startedAt: '2026-07-12T00:00:00.000Z',
+  startedAt: new Date().toISOString(),
 }
 
 const linearBundle: ActiveWorkoutBundle = {
@@ -638,10 +695,10 @@ describe('WorkoutPage — AMRAP display and linear-progression wiring', () => {
 
     const amrapSet = screen.getByTestId('set-row-0-2')
     expect(within(amrapSet).getByLabelText('Weight')).toHaveValue('100')
-    expect(within(amrapSet).getByText('AMRAP · target 5')).toBeInTheDocument()
+    expect(within(amrapSet).getByText('AMRAP · 5+ reps')).toBeInTheDocument()
   })
 
-  it('Finish workout on a linear-progression day sends programId/progressionExercises/workingWeights, and the summary renders the returned outcome', () => {
+  it('Finish workout on a linear-progression day sends programId/progressionExercises/workingWeights, and the summary renders the returned outcome', async () => {
     useSessionStore.getState().startFromPrescription(linearPrescription, linearMeta)
     useActiveWorkout.mockReturnValue({ data: linearBundle, isLoading: false })
     renderAtWorkout()
@@ -657,7 +714,7 @@ describe('WorkoutPage — AMRAP display and linear-progression wiring', () => {
     ])
     expect(payload.workingWeights).toEqual({ squat: { weight: 100, fails: 0 } })
 
-    act(() =>
+    await act(async () =>
       options.onSuccess({
         sessionId: 'session-lp',
         cycleComplete: false,
@@ -965,7 +1022,7 @@ describe('WorkoutPage — rest timer default wiring', () => {
 
 describe('WorkoutPage — ad-hoc session', () => {
   it('finishing an ad-hoc session saves without advancing the program', async () => {
-    useSessionStore.getState().startAdHoc({ clientId: 'adhoc-1', startedAt: '2026-09-20T00:00:00.000Z' })
+    useSessionStore.getState().startAdHoc({ clientId: 'adhoc-1', startedAt: new Date().toISOString() })
     useSessionStore.getState().addExercise({ exerciseName: 'Face Pulls', kind: 'strength' })
     useSessionStore.getState().updateSet(0, 0, { weight: 50, reps: 12 })
     renderAtWorkout()

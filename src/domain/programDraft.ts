@@ -6,7 +6,7 @@ import { deriveProgramDiscipline } from './programEngine'
 export type DraftExerciseKind = 'strength' | 'bodyweight' // Spec 2 will add 'cardio'
 
 export interface DraftSet { reps: number; weight?: number }
-export interface DraftExercise { exerciseName: string; kind: DraftExerciseKind; sets: DraftSet[] }
+export interface DraftExercise { exerciseName: string; kind: DraftExerciseKind; sets: DraftSet[]; note?: string; tempo?: string }
 export interface DraftDay { name: string; discipline?: DayDiscipline; target?: string; exercises: DraftExercise[] }
 export interface ProgramDraft { name: string; description: string; isPublic: boolean; days: DraftDay[] }
 
@@ -16,6 +16,8 @@ function fixedSchemeFrom(ex: DraftExercise): Scheme {
     sets: ex.sets.map((s): FixedSet => (ex.kind === 'bodyweight' || s.weight === undefined
       ? { reps: s.reps }
       : { reps: s.reps, weight: s.weight })),
+    ...(ex.note ? { note: ex.note } : {}),
+    ...(ex.tempo ? { tempo: ex.tempo } : {}),
   }
 }
 
@@ -100,6 +102,8 @@ export function programRowsToDraft(rows: ProgramRowsLike): ProgramDraft {
             exerciseName: ex.exercise_name ?? ex.role_key ?? 'Unknown exercise',
             kind: ex.exercise_type === 'bodyweight' ? 'bodyweight' : 'strength',
             sets: ex.scheme.sets.map((s): DraftSet => (s.weight != null ? { reps: s.reps, weight: s.weight } : { reps: s.reps })),
+            ...(ex.scheme.note ? { note: ex.scheme.note } : {}),
+            ...(ex.scheme.tempo ? { tempo: ex.scheme.tempo } : {}),
           }
         }),
     }))

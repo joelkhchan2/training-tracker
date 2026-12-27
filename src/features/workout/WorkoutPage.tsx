@@ -5,25 +5,32 @@ import type { DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { AppShell } from '../../components/ui/AppShell'
 import { Button } from '../../components/ui/Button'
+import { OfflineNote } from '../../components/ui/OfflineNote'
 import { useAuth } from '../../lib/useAuth'
 import { useActiveWorkout } from '../../data/queries'
 import type { ActiveWorkoutBundle } from '../../data/queries'
 import type { ProgramExerciseRow } from '../../data/types'
 import { useSaveWorkout } from '../../data/mutations'
+import { usePersonalRecords } from '../../data/personalRecords'
+import type { StrengthRecord } from '../../data/personalRecords'
 import { useSwapProgramExercise } from '../../data/saveProgram'
 import type { ProgressionExerciseInput, SaveWorkoutResult, TrainingMaxUpdate, WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { buildTodayExerciseIdMap, fetchLastSetsByExercise } from '../../data/exerciseHistory'
-import { detectStrengthPRs, sessionTonnage, shapeSetForSave } from '../../domain'
-import type { LoggedSet, PersonalRecord, PrType } from '../../domain'
+import { detectStrengthPRs, sessionTonnage, shapeSetForSave, localDateString } from '../../domain'
+import type { Cursor, LoggedSet, PersonalRecord } from '../../domain'
 import type { PickedExercise } from '../programs/ExercisePicker'
 import { ExerciseCard } from './ExerciseCard'
 import { ExercisePickerSheet } from './ExercisePickerSheet'
 import { RestTimerPill } from './RestTimerPill'
+import { FinishSheet } from './FinishSheet'
+import { planFinish } from './finishPlan'
 import { SessionMetaCard } from './SessionMetaCard'
 import { SessionTimer } from './SessionTimer'
 import { TimerPopup } from './TimerPopup'
 import { SubstituteSheet } from './SubstituteSheet'
+import { SessionRewards } from '../game/SessionRewards'
+import { useGameBefore, type SavedMark } from '../game/useGameBefore'
 import { SummarySheet } from './SummarySheet'
 import type { ProgressionOutcomeDisplay, SummarySheetProps } from './SummarySheet'
 import { useRestTimer } from './restTimer'
@@ -31,17 +38,6 @@ import { useSessionStore } from './sessionStore'
 import { usePrefs } from '../settings/usePrefs'
 import { reorderFromDragEnd } from './dragReorder'
 import { LogMenuSheet } from '../shell/LogMenuSheet'
-
-/** Formats a Date as a local-calendar YYYY-MM-DD string. Using
- *  `toISOString().slice(0, 10)` would report the UTC date, which flips to
- *  "tomorrow" for anyone logging a workout late at night in a timezone
- *  behind UTC. */
-function localDateString(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
 
 /** Maps exerciseName -> exercise_id using the active-program bundle, since
  *  the session store's own `exerciseId` is never populated (sets are keyed
@@ -71,16 +67,11 @@ function findTodayProgramExercise(bundle: ActiveWorkoutBundle, exerciseName: str
   return null
 }
 
-/** Maps the bundle's DB-shaped personal_records rows to the domain
- *  `PersonalRecord` shape `detectStrengthPRs` expects (keyed by exerciseName). */
-function mapExistingPRs(bundle: ActiveWorkoutBundle): PersonalRecord[] {
-  const out: PersonalRecord[] = []
-  for (const row of bundle.personalRecords) {
-    const name = row.exercise_id ? bundle.exercisesById[row.exercise_id]?.name : undefined
-    if (!name) continue
-    out.push({ exerciseName: name, prType: row.pr_type as PrType, value: row.value })
-  }
-  return out
+/** Maps the reconciled records (stored rows + every logged set) to the shape `detectStrengthPRs`
+ *  expects. The stored personal_records rows alone are not enough: nothing writes strength PRs to
+ *  them after a save, so comparing with those announced the same "PR" again every session. */
+function mapExistingPRs(records: StrengthRecord[]): PersonalRecord[] {
+  return records.flatMap((r) => (r.bestE1rm > 0 ? [{ exerciseName: r.exerciseName, prType: 'e1rm' as const, value: r.bestE1rm }] : []))
 }
 
 /** Builds `useSaveWorkout`'s `progressionExercises` input: every linear-scheme exercise on
@@ -89,9 +80,10 @@ function mapExistingPRs(bundle: ActiveWorkoutBundle): PersonalRecord[] {
  *  skipped — `buildProgressionUpdates` needs a real id to match logged sets against. */
 function buildProgressionExercises(
   bundle: ActiveWorkoutBundle,
+  dayIndex: number,
   exerciseIdByName: Record<string, string>,
 ): ProgressionExerciseInput[] {
-  const day = bundle.program.days[bundle.cursor.dayIndex]
+  const day = bundle.program.days[dayIndex]
   const out: ProgressionExerciseInput[] = []
   for (const ex of day?.exercises ?? []) {
     if (ex.scheme.type !== 'linear') continue
@@ -105,8 +97,8 @@ function buildProgressionExercises(
 /** Per-exercise lookup (by exerciseName, matching `ProgressionOutcomeSummary.exerciseName`)
  *  of the working-weight key and `failsBeforeDeload`, needed to turn the mutation's bare
  *  outcome (action + nextWeight) into a displayable before/after for `SummarySheet`. */
-function buildProgressionMeta(bundle: ActiveWorkoutBundle): Record<string, { key: string; failsBeforeDeload: number }> {
-  const day = bundle.program.days[bundle.cursor.dayIndex]
+function buildProgressionMeta(bundle: ActiveWorkoutBundle, dayIndex: number): Record<string, { key: string; failsBeforeDeload: number }> {
+  const day = bundle.program.days[dayIndex]
   const out: Record<string, { key: string; failsBeforeDeload: number }> = {}
   for (const ex of day?.exercises ?? []) {
     if (ex.scheme.type !== 'linear' || typeof ex.scheme.progression?.failsBeforeDeload !== 'number') continue
@@ -121,9 +113,10 @@ function buildProgressionMeta(bundle: ActiveWorkoutBundle): Record<string, { key
  *  the "before" values itself. */
 function buildProgressionOutcomeDisplays(
   bundle: ActiveWorkoutBundle,
+  dayIndex: number,
   outcomes: SaveWorkoutResult['progressionOutcomes'],
 ): ProgressionOutcomeDisplay[] {
-  const meta = buildProgressionMeta(bundle)
+  const meta = buildProgressionMeta(bundle, dayIndex)
   return outcomes.map((outcome) => {
     const m = meta[outcome.exerciseName]
     const prev = m ? bundle.workingWeights[m.key] : undefined
@@ -154,7 +147,12 @@ function buildTrainingMaxBumpDisplays(
   return updates.map((u) => ({ name: nameByTmKey[u.key] ?? u.key, previous: u.prev_value, next: u.value }))
 }
 
-type Summary = Omit<SummarySheetProps, 'onClose'>
+/** True when two cursors point at the same program day. */
+function sameDay(a: Cursor, b: Cursor): boolean {
+  return a.cycle === b.cycle && a.week === b.week && a.dayIndex === b.dayIndex
+}
+
+type Summary = { sheet: Omit<SummarySheetProps, 'onClose' | 'rewards'>; saved: SavedMark }
 
 /** Active-session logging screen: one ExerciseCard per exercise plus a
  *  sticky "Finish workout" action. Redirects Home when there's no active
@@ -181,14 +179,21 @@ export function WorkoutPage() {
   const startedAt = useSessionStore((s) => s.startedAt)
   const notes = useSessionStore((s) => s.notes)
   const bodyWeight = useSessionStore((s) => s.bodyWeight)
+  const sessionProgramId = useSessionStore((s) => s.programId)
+  const sessionCursor = useSessionStore((s) => s.cursor)
+  const lastActivityAt = useSessionStore((s) => s.lastActivityAt)
+  const { data: records } = usePersonalRecords(user?.id)
   const startRest = useRestTimer((s) => s.start)
   const restTimerDefaultSeconds = usePrefs((s) => s.restTimerDefaultSeconds)
 
+  const gameBefore = useGameBefore()
   const [summary, setSummary] = useState<Summary | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [isResolving, setIsResolving] = useState(false)
   const [sheet, setSheet] = useState<{ mode: 'add'; index?: number } | { mode: 'replace'; exIdx: number } | null>(null)
   const [timerOpen, setTimerOpen] = useState(false)
+  const [finishAsk, setFinishAsk] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [logMenuOpen, setLogMenuOpen] = useState(false)
 
   // MouseSensor + TouchSensor (not PointerSensor): a TouchSensor registered alongside
@@ -205,8 +210,22 @@ export function WorkoutPage() {
 
   const todayIdByName = bundle ? buildTodayExerciseIdMap(bundle) : {}
 
+  // Saving clears the session at once (so closing the app on the summary cannot leave a finished
+  // workout open to be saved again); the summary outlives it.
+  if (summary) return <SummarySheet {...summary.sheet} rewards={<SessionRewards saved={summary.saved} doneTo="/" />} onClose={() => navigate('/')} />
   if (status !== 'active') {
     return <Navigate to="/" replace />
+  }
+
+  function handleFinishTap() {
+    setErrorMsg(null)
+    const plan = planFinish(exercises, startedAt, lastActivityAt ?? null, new Date())
+    if (plan.filled === 0) {
+      setErrorMsg('Nothing to save yet. Enter at least one set, or discard this workout below.')
+      return
+    }
+    if (plan.ask) setFinishAsk(true)
+    else void handleFinish({ date: plan.date, onlyDone: false })
   }
 
   function handleDragEnd(event: DragEndEvent) {
@@ -214,7 +233,8 @@ export function WorkoutPage() {
     if (move) reorderExercises(move.from, move.to)
   }
 
-  async function handleFinish() {
+  async function handleFinish(choice: { date: string; onlyDone: boolean }) {
+    setFinishAsk(false)
     // An ad-hoc session logs on its own and doesn't need the program bundle; a program session
     // does (it maps prescribed exercises to ids and advances the cursor).
     if (!clientId || !user || (!adhoc && !bundle)) {
@@ -242,6 +262,8 @@ export function WorkoutPage() {
       let orderIndex = 0
 
       for (const exercise of exercises) {
+        // Nothing to save here: skip it, so an untouched exercise is never reported as lost.
+        if (choice.onlyDone && !exercise.sets.some((s) => s.done)) continue
         const resolvedId = exercise.adhoc
           ? (resolvedByName[exercise.exerciseName] ?? null)
           : (exercise.exerciseId ?? exerciseIdByName[exercise.exerciseName] ?? resolvedByName[exercise.exerciseName] ?? null)
@@ -262,6 +284,7 @@ export function WorkoutPage() {
           continue
         }
         exercise.sets.forEach((set, setIdx) => {
+          if (choice.onlyDone && !set.done) return // the user chose to save only what they ticked
           const shaped = shapeSetForSave(exercise.inputType, set)
           if (shaped == null) return // nothing typed for this type's required field(s) — nothing to save
           const row: WorkoutSetInput = {
@@ -293,71 +316,68 @@ export function WorkoutPage() {
 
       const tonnage = sessionTonnage(loggedSets)
       const exerciseCount = new Set(loggedSets.map((s) => s.exerciseName)).size
-      const prs = detectStrengthPRs(loggedSets, bundle ? mapExistingPRs(bundle) : [])
+      // Without the history there is nothing honest to compare with, so claim no PRs. A first-ever log is a
+      // baseline, not a record, and session volume is not a strength PR.
+      const prs = records ? detectStrengthPRs(loggedSets, mapExistingPRs(records.strength)).filter((p) => p.prType === 'e1rm' && p.oldValue != null) : []
 
-      const now = new Date()
+      const plan = planFinish(exercises, startedAt, lastActivityAt ?? null, new Date())
       const timerFields = startedAt
-        ? {
-            duration_minutes: Math.round((now.getTime() - new Date(startedAt).getTime()) / 60000),
-            start_time: startedAt,
-            end_time: now.toISOString(),
-          }
+        ? { duration_minutes: plan.durationMinutes, start_time: startedAt, end_time: plan.endTime }
         : {}
+
+      // The program day this workout belongs to is the one it was started on. If the program has
+      // moved on since, save the sets and progression but leave the cursor where it is.
+      const samePlan = !!bundle && (!sessionProgramId || sessionProgramId === bundle.programId)
+      const cursor = sessionCursor ?? bundle?.cursor
+      const onProgram = !adhoc && samePlan
+      const advance = onProgram && !!bundle && !!cursor && sameDay(cursor, bundle.cursor)
 
       const session: WorkoutSessionInput = {
         discipline: 'strength',
         session_type: adhoc ? 'Ad-hoc workout' : (dayName ?? sessionType ?? undefined),
-        date: localDateString(now),
+        date: choice.date,
         // Ad-hoc sessions aren't tied to a program day, so they carry no program variant/week.
-        program_variant: adhoc ? null : bundle?.program.name,
-        program_week: adhoc ? null : bundle?.cursor.week,
+        program_variant: onProgram ? bundle?.program.name : null,
+        program_week: onProgram ? cursor?.week : null,
         status: 'completed',
         notes: notes.trim() || null,
         body_weight: bodyWeight,
         ...timerFields,
       }
 
-      const programId = adhoc ? undefined : bundle?.days[0]?.program_id
-      const progressionExercises = adhoc || !bundle ? [] : buildProgressionExercises(bundle, exerciseIdByName)
+      const programId = onProgram ? bundle?.days[0]?.program_id : undefined
+      const progressionExercises = !onProgram || !bundle || !cursor ? [] : buildProgressionExercises(bundle, cursor.dayIndex, exerciseIdByName)
 
-      saveWorkout.mutate(
-        {
-          clientId,
-          session,
-          sets,
-          progressionSets,
-          program: bundle?.program,
-          cursor: bundle?.cursor,
-          programId,
-          adhoc,
-          progressionExercises,
-          workingWeights: bundle?.workingWeights,
-          trainingMaxes: adhoc ? undefined : bundle?.trainingMaxes,
-        },
-        {
-          onSuccess: (result) => {
-            useRestTimer.getState().skip() // stop any running rest timer on finish
-            // Ad-hoc (or no-program) sessions carry no progression/TM bumps — both come back empty.
-            const progressionOutcomes = bundle ? buildProgressionOutcomeDisplays(bundle, result.progressionOutcomes) : []
-            const trainingMaxBumps = bundle ? buildTrainingMaxBumpDisplays(bundle, result.trainingMaxUpdates) : []
-            setSummary({ tonnage, setCount: loggedSets.length, exerciseCount, prs, progressionOutcomes, trainingMaxBumps, droppedExerciseNames })
-          },
-          onError: (err) => {
-            setErrorMsg(err.message || 'Could not save your workout. Please try again.')
-          },
-        },
-      )
+      const result = await saveWorkout.mutateAsync({
+        clientId,
+        session,
+        sets,
+        progressionSets,
+        program: bundle?.program,
+        cursor,
+        programId,
+        adhoc,
+        advance,
+        progressionExercises,
+        workingWeights: bundle?.workingWeights,
+        trainingMaxes: !onProgram ? undefined : bundle?.trainingMaxes,
+      })
+      // Clears even if this page was left while the save was in flight, so a saved workout can
+      // never be resumed and saved again.
+      reset()
+      useRestTimer.getState().skip()
+      // Ad-hoc (or no-program) sessions carry no progression/TM bumps: both come back empty.
+      const progressionOutcomes = bundle && cursor ? buildProgressionOutcomeDisplays(bundle, cursor.dayIndex, result.progressionOutcomes) : []
+      const trainingMaxBumps = bundle ? buildTrainingMaxBumpDisplays(bundle, result.trainingMaxUpdates) : []
+      setSummary({
+        sheet: { tonnage, setCount: loggedSets.length, exerciseCount, prs, progressionOutcomes, trainingMaxBumps, droppedExerciseNames },
+        saved: { before: gameBefore, savedAt: Date.now() },
+      })
     } catch (err) {
       setErrorMsg((err as Error).message || 'Could not save your workout. Please try again.')
     } finally {
       setIsResolving(false)
     }
-  }
-
-  function handleSummaryClose() {
-    setSummary(null)
-    reset()
-    navigate('/')
   }
 
   function handleAddPick(pick: PickedExercise) {
@@ -415,6 +435,7 @@ export function WorkoutPage() {
     <>
       <AppShell
         title={dayName ?? 'Workout'}
+        onBack={() => navigate('/')}
         right={
           <div className="flex items-center gap-2">
             {startedAt ? <SessionTimer startedAt={startedAt} onOpen={() => setTimerOpen(true)} /> : null}
@@ -464,6 +485,17 @@ export function WorkoutPage() {
             + Add exercise
           </Button>
           <SessionMetaCard />
+          {confirmDiscard ? (
+            <div className="space-y-2 rounded-xl border border-danger p-3">
+              <p className="text-sm text-text">Discard this workout? Nothing in it will be saved.</p>
+              <div className="flex gap-2">
+                <Button variant="secondary" fullWidth onClick={() => setConfirmDiscard(false)}>Keep it</Button>
+                <Button variant="secondary" fullWidth className="text-danger" onClick={() => { useRestTimer.getState().skip(); reset(); navigate('/') }}>Discard</Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="ghost" fullWidth className="text-danger" onClick={() => setConfirmDiscard(true)}>Discard workout</Button>
+          )}
         </div>
 
         <div
@@ -476,14 +508,17 @@ export function WorkoutPage() {
                 {errorMsg}
               </p>
             ) : null}
-            <Button fullWidth onClick={handleFinish} disabled={isResolving || saveWorkout.isPending}>
+            <OfflineNote show={saveWorkout.isPaused} />
+            <Button fullWidth onClick={handleFinishTap} disabled={isResolving || saveWorkout.isPending}>
               {isResolving || saveWorkout.isPending ? 'Saving…' : 'Finish workout'}
             </Button>
           </div>
         </div>
       </AppShell>
 
-      {summary ? <SummarySheet {...summary} onClose={handleSummaryClose} /> : null}
+      {finishAsk ? (
+        <FinishSheet plan={planFinish(exercises, startedAt, lastActivityAt ?? null, new Date())} today={localDateString(new Date())} onSave={(c) => void handleFinish(c)} onClose={() => setFinishAsk(false)} />
+      ) : null}
 
       {timerOpen ? <TimerPopup onClose={() => setTimerOpen(false)} /> : null}
 

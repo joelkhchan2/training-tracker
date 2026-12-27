@@ -55,7 +55,7 @@ describe('AppLayout', () => {
     expect(s.clientId).toBeTruthy()
   })
 
-  it('Strength routes to Home (not a wipe) when a workout is already in progress', () => {
+  it('Strength resumes the workout (not a wipe) when a workout is already in progress', () => {
     // An in-progress session with entered data must not be silently discarded.
     useSessionStore.getState().startAdHoc({ clientId: 'existing', startedAt: '2026-01-01T00:00:00Z' })
     useSessionStore.getState().addExercise({ exerciseName: 'Squat', kind: 'strength' })
@@ -64,7 +64,7 @@ describe('AppLayout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log' }))
     fireEvent.click(screen.getByRole('button', { name: 'Strength workout' }))
 
-    expect(nav).toHaveBeenCalledWith('/')
+    expect(nav).toHaveBeenCalledWith('/workout')
     // The existing session is untouched.
     expect(useSessionStore.getState().clientId).toBe('existing')
     expect(useSessionStore.getState().exercises).toHaveLength(1)

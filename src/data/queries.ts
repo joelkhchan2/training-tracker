@@ -83,6 +83,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  *  warn so the corruption is visible rather than silent — mirroring the existing
  *  `[workout] dropping sets ...` precedent in WorkoutPage. */
 export function normalizeScheme(raw: unknown, ctx: string): Scheme {
+  const scheme = normalizeSchemeShape(raw, ctx)
+  if (!isRecord(raw)) return scheme
+  if (typeof raw.note === 'string' && raw.note.trim()) scheme.note = raw.note.trim()
+  if (typeof raw.tempo === 'string' && raw.tempo.trim()) scheme.tempo = raw.tempo.trim()
+  return scheme
+}
+
+function normalizeSchemeShape(raw: unknown, ctx: string): Scheme {
   const warn = (msg: string) => console.warn(`[program] ${ctx}: ${msg}`)
   if (!isRecord(raw)) { warn('scheme is not an object; rendering empty'); return { type: 'fixed', sets: [] } }
 

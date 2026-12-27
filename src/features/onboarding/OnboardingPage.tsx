@@ -1,16 +1,28 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { Button } from '../../components/ui/Button'
+import { Select } from '../../components/ui/Select'
+import { markOnboarded } from '../../lib/onboardedFlag'
 import { getSupabase } from '../../data/supabase'
 import { useAuth } from '../../lib/useAuth'
 import { usePrefs } from '../settings/usePrefs'
 import { unitsToWeightUnit } from '../settings/prefs'
 
-const DISCIPLINES = ['strength','climbing','cardio','calisthenics'] as const
+// Calisthenics has no screens of its own yet (home workouts are logged as strength).
+const DISCIPLINES = [
+  { id: 'strength', label: 'Strength', hint: 'Programs, sets and training maxes' },
+  { id: 'climbing', label: 'Climbing', hint: 'Sends and attempts by grade' },
+  { id: 'cardio', label: 'Cardio', hint: 'Time, distance and pace' },
+] as const
 
 export function OnboardingPage() {
   const { user } = useAuth()
   const nav = useNavigate()
   const [units, setUnits] = useState<'lbs'|'kg'>('lbs')
+  const queryClient = useQueryClient()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [enabled, setEnabled] = useState<string[]>(['strength'])
 
   async function finish() {
@@ -23,36 +35,47 @@ export function OnboardingPage() {
     usePrefs.getState().setWeightUnit(unitsToWeightUnit(units))
     const {
       setTheme, setFontFamily, setFontScale, setWeightUnit,
-      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setAutoFillSets, setAutoFillForExercise, setExerciseNote,
+      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote,
       ...ui_prefs
     } = usePrefs.getState()
-    await getSupabase().from('profiles').update({
+    setSaving(true)
+    setError(null)
+    const { error: saveError } = await getSupabase().from('profiles').update({
       units, timezone: tz, enabled_disciplines: enabled, onboarding_complete: true, ui_prefs,
     }).eq('id', user.id)
+    setSaving(false)
+    if (saveError) {
+      setError('Could not save. Check your signal and try again.')
+      return
+    }
+    markOnboarded(user.id)
+    queryClient.invalidateQueries({ queryKey: ['profile', user.id] })
     nav('/', { replace: true })
   }
 
   return (
-    <main className="p-6 space-y-4 max-w-md mx-auto">
-      <h1 className="text-lg font-semibold">Set up your tracker</h1>
-      <label className="block">Units
-        <select value={units} onChange={e => setUnits(e.target.value as 'lbs'|'kg')}
-          className="mt-1 block border rounded p-2">
-          <option value="lbs">lbs</option><option value="kg">kg</option>
-        </select>
-      </label>
-      <fieldset className="space-y-1">
-        <legend>Disciplines</legend>
+    <main className="mx-auto min-h-dvh max-w-md space-y-6 bg-bg p-6 text-text" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 2rem)' }}>
+      <div className="space-y-3 text-center">
+        <img src={`${import.meta.env.BASE_URL}game/sprites/hero-villager.png`} alt="" width={96} height={96} className="mx-auto" style={{ imageRendering: 'pixelated' }} />
+        <h1 className="text-2xl font-bold">Set up your tracker</h1>
+        <p className="text-sm text-muted">Log your training. Every session makes your hero stronger.</p>
+      </div>
+      <Select label="Units" value={units} onChange={v => setUnits(v as 'lbs' | 'kg')} options={[{ value: 'lbs', label: 'Pounds (lb)' }, { value: 'kg', label: 'Kilograms (kg)' }]} />
+      <fieldset className="space-y-2">
+        <legend className="mb-2 text-sm font-medium text-muted">What do you train?</legend>
         {DISCIPLINES.map(d => (
-          <label key={d} className="flex gap-2 items-center">
-            <input type="checkbox" checked={enabled.includes(d)}
-              onChange={e => setEnabled(s => e.target.checked ? [...s, d] : s.filter(x => x !== d))} />
-            {d}
+          <label key={d.id} className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4">
+            <input type="checkbox" className="h-5 w-5 accent-accent" checked={enabled.includes(d.id)}
+              onChange={e => setEnabled(s => e.target.checked ? [...s, d.id] : s.filter(x => x !== d.id))} />
+            <span>
+              <span className="block font-medium">{d.label}</span>
+              <span className="block text-sm text-muted">{d.hint}</span>
+            </span>
           </label>
         ))}
       </fieldset>
-      <button onClick={finish} disabled={enabled.length === 0}
-        className="rounded-lg px-4 py-2 bg-black text-white disabled:opacity-40">Finish</button>
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
+      <Button fullWidth onClick={finish} disabled={enabled.length === 0 || saving}>{saving ? 'Saving…' : 'Finish'}</Button>
     </main>
   )
 }

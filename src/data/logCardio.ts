@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Cursor } from '../domain'
+import { invalidateTraining } from './invalidateTraining'
 import { getSupabase } from './supabase'
 import type { TrainingMaxUpdate } from './mutations'
 import { writeTrainingMaxBumps } from './trainingMaxes'
@@ -20,8 +21,8 @@ export interface LogCardioInput {
   trainingMaxUpdates?: TrainingMaxUpdate[]
 }
 
-/** Saves a cardio session via the atomic, idempotent `log_cardio` RPC, then invalidates
- *  `['sessionHistory']` (and `['activeWorkout']` when the save advanced the cursor). Returns the
+/** Saves a cardio session via the atomic, idempotent `log_cardio` RPC, then refreshes everything
+ *  derived from training. Returns the
  *  session id. */
 export function useLogCardio() {
   const queryClient = useQueryClient()
@@ -44,10 +45,6 @@ export function useLogCardio() {
       if (nextCursor && trainingMaxUpdates) await writeTrainingMaxBumps(trainingMaxUpdates)
       return data as string
     },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
-      queryClient.invalidateQueries({ queryKey: ['game'] })
-      if (variables.nextCursor) queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
-    },
+    onSuccess: () => invalidateTraining(queryClient),
   })
 }

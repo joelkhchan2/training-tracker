@@ -36,16 +36,18 @@ interface Def {
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+
 const FIXED: Def = { key: 'w_sessions', counter: 'sessions', target: c => c.sessionGoal, label: t => `Complete ${t} session${t === 1 ? '' : 's'}` }
 
 /** Rotating pool. Order matters only as the input to the seeded shuffle; append new entries at the end. */
 const POOL: readonly Def[] = [
-  { key: 'w_daily', counter: 'dailyQuests', target: c => c.rules.weekly.dailyQuestGoal, label: t => `Complete ${t} daily quests`, eligible: c => (c.previousDailyQuests ?? 0) >= 7 },
+  { key: 'w_daily', counter: 'dailyQuests', target: c => (c.rules.weekly.adaptive ? clamp(Math.round((c.previousDailyQuests ?? 0) / 4) + 1, 3, 14) : c.rules.weekly.dailyQuestGoal), label: t => `Complete ${t} daily quests`, eligible: c => (c.previousDailyQuests ?? 0) >= 7 },
   { key: 'w_variety', counter: 'disciplines', target: c => c.rules.weekly.varietyGoal, label: t => `Train ${t} different disciplines`, eligible: c => c.recentDisciplines.size >= 2 },
   // Rest days count only after a session in that week, and only for people training regularly.
-  { key: 'w_rest', counter: 'restDays', target: c => c.rules.weekly.restDayGoal, label: t => `Train, and take ${t} full rest days`, eligible: c => c.sessionGoal >= 3 && c.previousSessions.reduce((a, b) => a + b, 0) >= 8 },
-  { key: 'w_clears', counter: 'clears', target: c => c.rules.weekly.clearsGoal, label: t => `Clear all daily quests on ${t} days`, eligible: c => (c.previousDailyQuests ?? 0) >= 7 },
-  { key: 'w_steps', counter: 'stepDays', target: c => c.rules.weekly.stepDaysGoal, label: t => `Hit your step goal on ${t} days`, eligible: c => (c.previousStepDays ?? 0) >= 3 },
+  { key: 'w_rest', counter: 'restDays', target: c => (c.rules.weekly.adaptive && avg(c.previousSessions) > 5 ? 1 : c.rules.weekly.restDayGoal), label: t => `Train, and take ${t} full rest day${t === 1 ? '' : 's'}`, eligible: c => c.sessionGoal >= 3 && c.previousSessions.reduce((a, b) => a + b, 0) >= 8 },
+  { key: 'w_clears', counter: 'clears', target: c => c.rules.weekly.clearsGoal, label: t => `Clear all daily quests on ${t} days`, eligible: c => (c.previousDailyQuests ?? 0) >= (c.rules.weekly.adaptive ? 40 : 7) },
+  { key: 'w_steps', counter: 'stepDays', target: c => (c.rules.weekly.adaptive ? clamp(Math.round((c.previousStepDays ?? 0) / 4) + 1, 2, 6) : c.rules.weekly.stepDaysGoal), label: t => `Hit your step goal on ${t} days`, eligible: c => (c.previousStepDays ?? 0) >= 3 },
   { key: 'w_pr', counter: 'prs', target: () => 1, label: () => 'Set a personal record', eligible: c => c.recentDisciplines.has('strength') },
   { key: 'w_cardio', counter: 'cardioMinutes', target: c => c.rules.weekly.cardioMinutesGoal, label: t => `Log ${t} minutes of cardio`, eligible: c => c.recentDisciplines.has('cardio') },
   { key: 'w_climb', counter: 'hardClimbAttempts', target: c => c.rules.weekly.hardClimbAttemptsGoal, label: t => `${t} attempts at or near your max grade`, eligible: c => c.recentDisciplines.has('climbing') },
@@ -54,14 +56,16 @@ const POOL: readonly Def[] = [
     target: c => Math.max(c.sessionGoal + 1, Math.round(avg(c.previousSessions))),
     label: t => `Beat your recent weeks: ${t} sessions`,
     // Only for someone already averaging at least their goal: a stretch, not a guilt trip.
-    eligible: c => c.previousSessions.length === 4 && avg(c.previousSessions) >= c.sessionGoal,
+    eligible: c => !c.rules.weekly.adaptive && c.previousSessions.length === 4 && avg(c.previousSessions) >= c.sessionGoal,
   },
 ]
 
 export function assignWeeklyQuests(userId: string, c: WeekContext): AssignedQuest[] {
   const eligible = POOL.filter(d => !d.eligible || d.eligible(c))
   const rng = seededRng(`${userId}:weekly:${c.week}`)
-  const order = eligible.map(d => ({ d, k: rng() })).sort((a, b) => a.k - b.k).map(x => x.d)
+  // Adaptive weeks draw each quest from its own seed, so a late-logged session that makes one more
+  // quest eligible cannot reshuffle the others.
+  const order = eligible.map(d => ({ d, k: c.rules.weekly.adaptive ? seededRng(`${userId}:weekly:${c.week}:${d.key}`)() : rng() })).sort((a, b) => a.k - b.k).map(x => x.d)
   const picked = [FIXED, ...order.slice(0, c.rules.weekly.rotating)]
   return picked.map(d => { const target = Math.max(1, d.target(c)); return { key: d.key, counter: d.counter, target, label: d.label(target) } })
 }

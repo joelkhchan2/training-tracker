@@ -467,3 +467,16 @@ describe('BuilderPage — kg mode', () => {
     expect(payload.draft.days[0].exercises[0].sets[0].weight).toBe(132.3) // fromDisplayWeight(60, 'kg')
   })
 })
+
+describe('BuilderPage — program that cannot be loaded', () => {
+  it('shows the problem and no form, so saving can never overwrite the program with an empty one', async () => {
+    __setSupabase({ from: () => ({ select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null, error: { message: 'offline' } }) }) }) }) })
+    render(
+      <MemoryRouter initialEntries={['/programs/p1/edit']}>
+        <Routes><Route path="/programs/:id/edit" element={<BuilderPage />} /></Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText(/Could not load this program/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Save/ })).not.toBeInTheDocument()
+  })
+})

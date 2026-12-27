@@ -61,15 +61,16 @@ export function shapeSetForSave(
 ): { weight: number | null; reps: number | null; durationSeconds: number | null } | null {
   switch (inputType) {
     case 'weighted':
-      return set.reps == null ? null : { weight: set.weight ?? 0, reps: set.reps, durationSeconds: null }
+      // 0 reps is an untouched field, not a set. 0 weight is no added load, saved as bodyweight.
+      return !set.reps ? null : { weight: set.weight || null, reps: set.reps, durationSeconds: null }
     case 'bodyweight':
-      return set.reps == null ? null : { weight: null, reps: set.reps, durationSeconds: null }
+      return !set.reps ? null : { weight: null, reps: set.reps, durationSeconds: null }
     case 'timed':
-      return set.durationSeconds == null ? null : { weight: null, reps: null, durationSeconds: set.durationSeconds }
+      return !set.durationSeconds ? null : { weight: null, reps: null, durationSeconds: set.durationSeconds }
     case 'weighted_time':
-      return set.durationSeconds == null
+      return !set.durationSeconds
         ? null
-        : { weight: set.weight ?? 0, reps: null, durationSeconds: set.durationSeconds }
+        : { weight: set.weight || null, reps: null, durationSeconds: set.durationSeconds }
     default:
       // Unexpected/undefined inputType (e.g. a pre-migration persisted session that
       // slipped past sessionStore's migrate step) — drop the set rather than falling

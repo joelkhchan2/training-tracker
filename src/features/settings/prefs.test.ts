@@ -52,7 +52,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
       {
         theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
         weightUnit: 'kg',
-        weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, autoFillSets: false,
+        weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
         autoFillSetsByExercise: { 'Front Lever': false },
         exerciseNotes: { 'Front Lever': 'tuck' },
       },
@@ -62,7 +62,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
     expect(p).toEqual({
       theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
       weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, autoFillSets: false,
+      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { 'Front Lever': false },
       exerciseNotes: { 'Front Lever': 'tuck' },
     })
@@ -123,7 +123,7 @@ describe('coercePrefs (extracted from readPrefs)', () => {
   it('round-trips a full valid blob unchanged', () => {
     const full: Prefs = {
       theme: 'ember', fontFamily: 'inter', fontScale: 1.2, weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, autoFillSets: false,
+      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { Squat: false, 'Bench Press': true },
       exerciseNotes: { Squat: '3s pause' },
     }

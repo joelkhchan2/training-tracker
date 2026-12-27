@@ -18,7 +18,7 @@ export interface ShopTabProps {
 export function ShopTab({ snapshot, state, userId, today, now, busy, run }: ShopTabProps) {
   const shop = shopForToday(state, today)
   const discount = snapshot.bonuses.shop_discount
-  const offers = gearStock({ userId, date: today, rerolls: shop.rerolls, ilvl: snapshot.level.level, discountPct: discount, bought: shop.bought, now })
+  const offers = gearStock({ userId, date: shop.date, rerolls: shop.rerolls, ilvl: snapshot.level.level, discountPct: discount, bought: shop.bought, now })
   const consumables = consumableOffers(discount, snapshot.level.level)
   const rerollCost = shopRerollGpCost(shop.rerolls)
 
@@ -48,7 +48,7 @@ export function ShopTab({ snapshot, state, userId, today, now, busy, run }: Shop
             <li key={o.item.id} className={o.sold ? 'opacity-50' : ''}>
               <ItemCard item={o.item} footer={
                 o.sold ? <span className="text-sm text-muted">Sold out</span> : (
-                  <Button size="sm" disabled={busy || snapshot.gp < o.price} onClick={() => run({ type: 'buyGear', index: o.index })}>Buy for {o.price} GP</Button>
+                  <Button size="sm" disabled={busy || snapshot.gp < o.price} onClick={() => run({ type: 'buyGear', index: o.index, itemId: o.item.id, price: o.price })}>Buy for {o.price} GP</Button>
                 )
               } />
             </li>

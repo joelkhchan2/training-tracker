@@ -47,7 +47,7 @@ export function SetRow({ exIdx, setIdx, set, inputType, autoFill }: SetRowProps)
     >
       {set.isAmrap && showBadges ? (
         <span className="ml-12 inline-flex w-fit items-center rounded-full border border-danger bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger">
-          AMRAP &middot; target {set.targetReps}
+          AMRAP &middot; {set.targetReps}+ reps{set.rir ? `, stop ${set.rir} short of failure` : ''}
         </span>
       ) : null}
 
@@ -79,7 +79,7 @@ export function SetRow({ exIdx, setIdx, set, inputType, autoFill }: SetRowProps)
             onChangeLb={(weight) => patchSet({ weight })}
             stepLb={5}
             hideSteppers
-            inputClassName="text-xl font-bold"
+            inputClassName="h-12 text-xl font-bold"
           />
         ) : null}
 
@@ -96,7 +96,8 @@ export function SetRow({ exIdx, setIdx, set, inputType, autoFill }: SetRowProps)
             value={set.reps ?? 0}
             onChange={(reps) => patchSet({ reps })}
             hideSteppers
-            inputClassName="text-xl font-bold"
+            integer
+            inputClassName="h-12 text-xl font-bold"
           />
         )}
 

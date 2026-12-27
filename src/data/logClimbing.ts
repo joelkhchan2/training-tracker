@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { Cursor } from '../domain'
+import { invalidateTraining } from './invalidateTraining'
 import { getSupabase } from './supabase'
 import type { TrainingMaxUpdate } from './mutations'
 import { writeTrainingMaxBumps } from './trainingMaxes'
@@ -36,8 +37,8 @@ export interface LogClimbingResult {
 }
 
 /** Saves a climbing session via the atomic, idempotent `log_climbing` RPC (session +
- *  climbing_sends + max_v_grade PR upsert), then invalidates `['sessionHistory']` (and
- *  `['activeWorkout']` when the save advanced the cursor). Returns the session id plus PR info:
+ *  climbing_sends + max_v_grade PR upsert), then refreshes everything derived from
+ *  training. Returns the session id plus PR info:
  *  `newMaxGrade` is non-null only when this save set a new max-grade PR (the caller's signal to
  *  celebrate); `previousMaxGrade` is the grade being beaten (or null). */
 export function useLogClimbing() {
@@ -70,10 +71,6 @@ export function useLogClimbing() {
         previousMaxGrade: r.previous_max_grade == null ? null : Number(r.previous_max_grade),
       }
     },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
-      queryClient.invalidateQueries({ queryKey: ['game'] })
-      if (variables.nextCursor) queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
-    },
+    onSuccess: () => invalidateTraining(queryClient),
   })
 }

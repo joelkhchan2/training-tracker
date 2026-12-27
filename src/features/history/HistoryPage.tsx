@@ -1,7 +1,10 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
+import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
+import { NavIcon } from '../shell/NavIcon'
+import { formatDay } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useSessionHistory } from '../../data/sessionHistory'
 import type { CardioHistoryRow, StrengthHistoryRow, ClimbingHistoryRow } from '../../data/sessionHistory'
@@ -17,7 +20,7 @@ function CardioRow({ row }: { row: CardioHistoryRow }) {
   return (
     <>
       <p className="font-medium text-text">{row.activity}</p>
-      <p className="text-sm text-muted">{detail ? `${row.date} · ${detail}` : row.date}</p>
+      <p className="text-sm text-muted">{detail ? `${formatDay(row.date)} · ${detail}` : formatDay(row.date)}</p>
     </>
   )
 }
@@ -26,7 +29,7 @@ function StrengthRow({ row }: { row: StrengthHistoryRow }) {
   return (
     <>
       <p className="font-medium text-text">{row.label}</p>
-      <p className="text-sm text-muted">{row.date} · {row.setCount} set{row.setCount === 1 ? '' : 's'}</p>
+      <p className="text-sm text-muted">{formatDay(row.date)} · {row.setCount} set{row.setCount === 1 ? '' : 's'}</p>
     </>
   )
 }
@@ -42,14 +45,14 @@ function ClimbingRow({ row }: { row: ClimbingHistoryRow }) {
   return (
     <>
       <p className="font-medium text-text">Climbing</p>
-      <p className="text-sm text-muted">{row.date} · {detail}</p>
+      <p className="text-sm text-muted">{formatDay(row.date)} · {detail}</p>
     </>
   )
 }
 
 export function HistoryPage() {
   const { user } = useAuth()
-  const { data: rows, isLoading } = useSessionHistory(user?.id)
+  const { data: rows, isLoading, isError, refetch } = useSessionHistory(user?.id)
   const nav = useNavigate()
 
   // Restore the scroll offset saved when the user last opened a detail, once the list is present.
@@ -71,6 +74,11 @@ export function HistoryPage() {
     <AppShell title="History">
       {isLoading ? (
         <p className="text-muted">Loading…</p>
+      ) : isError && !rows ? (
+        <Card className="space-y-3">
+          <p role="alert" className="text-text">Could not load your history. Check your signal.</p>
+          <Button fullWidth onClick={() => void refetch()}>Try again</Button>
+        </Card>
       ) : !rows || rows.length === 0 ? (
         <Card>
           <p className="text-muted">No sessions yet. Log a workout or cardio to see it here.</p>
@@ -79,10 +87,13 @@ export function HistoryPage() {
         <div className="space-y-3">
           {rows.map(row => (
             <button key={row.id} type="button" onClick={() => open(row.id)} className="block w-full text-left">
-              <Card>
-                {row.kind === 'cardio' ? <CardioRow row={row} />
-                  : row.kind === 'climbing' ? <ClimbingRow row={row} />
-                  : <StrengthRow row={row} />}
+              <Card className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-bg text-accent"><NavIcon name={row.kind} /></span>
+                <div className="min-w-0 flex-1">
+                  {row.kind === 'cardio' ? <CardioRow row={row} />
+                    : row.kind === 'climbing' ? <ClimbingRow row={row} />
+                    : <StrengthRow row={row} />}
+                </div>
               </Card>
             </button>
           ))}

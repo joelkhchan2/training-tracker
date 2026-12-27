@@ -4,8 +4,8 @@ import { useProfile } from '../../data/profile'
 import { useSessionStore } from '../workout/sessionStore'
 import type { Discipline } from '../../domain'
 
-/** Shared "start/resume a session" actions behind the "+ Log" entry points (the Home-screen
- *  FAB in AppLayout, and the in-session "+ Log" buttons on the full-screen Workout/Climbing/
+/** Shared "start/resume a session" actions behind the "+ Log" entry points (the tab-bar
+ *  + button in AppLayout, and the in-session "+ Log" buttons on the full-screen Workout/Climbing/
  *  Cardio pages) — one place for the enabled-disciplines gating and the ad-hoc-vs-resume
  *  strength logic, so every entry point behaves identically. */
 export function useLogMenuActions() {
@@ -22,9 +22,7 @@ export function useLogMenuActions() {
   function startStrength() {
     const store = useSessionStore.getState()
     if (store.status === 'active' && store.exercises.length > 0) {
-      // Already on /workout (in-session "+ Log" button) this is a no-op nav, which is fine —
-      // from Home it routes there so Home owns the resume/start-new choice without wiping.
-      nav('/')
+      nav('/workout')
       return
     }
     store.startAdHoc({ clientId: crypto.randomUUID(), startedAt: new Date().toISOString() })

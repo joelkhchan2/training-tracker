@@ -12,6 +12,11 @@ vi.mock('../../data/logCardio', () => ({ useLogCardio }))
 vi.mock('../../data/profile', () => ({ useProfile }))
 vi.mock('../../data/queries', () => ({ useActiveWorkout }))
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
+// The victory screen has its own tests; here it only has to appear and lead on.
+vi.mock('../game/useGameBefore', () => ({ useGameBefore: () => null }))
+vi.mock('../game/SavedScreen', () => ({
+  SavedScreen: ({ title, doneTo }: { title: string; doneTo: string }) => <div><p>{title}</p><button onClick={() => nav(doneTo)}>Done</button></div>,
+}))
 vi.mock('react-router-dom', () => ({
   useNavigate: () => nav,
   useLocation: () => ({ state: locationState }),
@@ -135,6 +140,7 @@ describe('CardioLogPage', () => {
     const [payload] = mutate.mock.calls[0]
     expect(payload.nextCursor).toEqual({ dayIndex: 1, week: 1, cycle: 1 })
     expect(payload.lastAdvanceKey).toBe('1-1-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(nav).toHaveBeenCalledWith('/')
   })
 
@@ -151,6 +157,27 @@ describe('CardioLogPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const [payload] = mutate.mock.calls[0]
     expect(payload.nextCursor).toBeUndefined()
+    expect(screen.getByText('Cardio saved')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(nav).toHaveBeenCalledWith('/history')
+  })
+
+  it('logged from the + menu on a cardio day, it completes that day unless unticked', () => {
+    useActiveWorkout.mockReturnValue({ data: cardioBundle })
+    render(<CardioLogPage />)
+    const box = screen.getByRole('checkbox', { name: /Counts as today's program day \(Run\)/ })
+    expect(box).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(mutate.mock.calls[0][0].nextCursor).toEqual({ dayIndex: 1, week: 1, cycle: 1 })
+    fireEvent.click(box)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(mutate.mock.calls[1][0].nextCursor).toBeUndefined()
+  })
+
+  it('refuses a future date', () => {
+    render(<CardioLogPage />)
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2999-01-01' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(mutate).not.toHaveBeenCalled()
   })
 })

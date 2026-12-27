@@ -8,6 +8,7 @@ import { HeroHomeCard } from './HeroHomeCard'
 const { mutate, toggleMutate, useGame } = vi.hoisted(() => ({ mutate: vi.fn(), toggleMutate: vi.fn(), useGame: vi.fn() }))
 
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
+vi.mock('../../lib/useToday', () => ({ useToday: () => '2026-12-24' }))
 vi.mock('../../data/game', () => ({
   useGame,
   useGameAction: () => ({ mutate, isPending: false }),
@@ -62,8 +63,8 @@ describe('HeroPage', () => {
     setup()
     render(<MemoryRouter initialEntries={['/hero?tab=quests']}><HeroPage /></MemoryRouter>)
     const row = screen.getByText('10,000 steps', { selector: 'p.font-medium' }).closest('li') as HTMLElement
-    fireEvent.click(within(row).getByRole('button', { name: 'Done' }))
-    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true }, expect.anything())
+    fireEvent.click(within(row).getByRole('button', { name: /^Mark done/ }))
+    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true, date: '2026-12-24' }, expect.anything())
   })
 
   it('places a weekly wager and saves self-set goals from the quests tab', () => {
@@ -95,7 +96,7 @@ describe('HeroPage', () => {
     const snap = setup()
     expect(snap.unopenedChests.length).toBeGreaterThan(0)
     render(<MemoryRouter initialEntries={['/hero?tab=bag']}><HeroPage /></MemoryRouter>)
-    fireEvent.click(screen.getAllByRole('button', { name: 'Roll d20' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: /^Roll d20/ })[0])
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ type: 'openChest' }), expect.anything())
   })
 
@@ -131,6 +132,6 @@ describe('HeroHomeCard', () => {
     render(<MemoryRouter><HeroHomeCard /></MemoryRouter>)
     expect(screen.getByText(new RegExp(`Level ${snap.level.level}`))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /10,000 steps/ }))
-    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true }, expect.anything())
+    expect(toggleMutate).toHaveBeenCalledWith({ key: 'steps10k', done: true, date: '2026-12-24' }, expect.anything())
   })
 })

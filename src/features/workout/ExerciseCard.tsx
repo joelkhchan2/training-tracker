@@ -203,6 +203,8 @@ export function ExerciseCard({ exIdx, exercise, exerciseId, onReplace, onRemove 
           </label>
         </div>
 
+        {exercise.coachNote ? <p className="text-xs text-muted">{exercise.coachNote}</p> : null}
+
         <ExerciseNote exerciseName={exercise.exerciseName} />
 
         {last && lastTop ? (

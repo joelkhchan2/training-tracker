@@ -108,8 +108,8 @@ describe('SummarySheet — weight unit (kg)', () => {
     ]
     render(<SummarySheet tonnage={0} setCount={0} exerciseCount={0} prs={prs} onClose={vi.fn()} />)
     // 265 -> 120.2 kg, 250 -> 113.4 kg
-    expect(screen.getByText('🎉 Squat — new e1RM 120.2 kg (was 113.4 kg)')).toBeInTheDocument()
-    expect(screen.getByText('🎉 Climbing — new max V-grade 5 (was 4)')).toBeInTheDocument()
+    expect(screen.getByText('New record: Squat e1RM 120.2 kg (was 113.4 kg)')).toBeInTheDocument()
+    expect(screen.getByText('New record: Climbing max V-grade 5 (was 4)')).toBeInTheDocument()
   })
 })
 

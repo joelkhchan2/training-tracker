@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { formatPace, parseVGrade } from '../domain'
 import { getSupabase } from './supabase'
+import { invalidateTraining } from './invalidateTraining'
+import { fetchAll } from './fetchAll'
 import type { CardioActivityRow, SessionRow } from './types'
 
 export interface CardioHistoryRow {
@@ -124,13 +126,16 @@ export function useSessionHistory(userId: string | undefined) {
       }
 
       if (strengthIds.length > 0) {
-        const { data: sets, error: sErr } = await supabase
+        // Paged: PostgREST caps a response at 1000 rows, which silently showed "0 sets" on the
+        // sessions past the cap. By user, not an id list, so the URL stays short as history grows.
+        const sets = await fetchAll<{ session_id: string }>((f, t) => supabase
           .from('strength_sets')
-          .select('session_id')
-          .in('session_id', strengthIds)
-        if (sErr) throw sErr
-        for (const row of sets ?? []) {
-          const id = row.session_id as string
+          .select('session_id', { count: 'exact' })
+          .eq('user_id', userId as string)
+          .order('id')
+          .range(f, t))
+        for (const row of sets) {
+          const id = row.session_id
           setCountBySession.set(id, (setCountBySession.get(id) ?? 0) + 1)
         }
       }
@@ -138,12 +143,13 @@ export function useSessionHistory(userId: string | undefined) {
       const climbingIds = sessions.filter(s => s.discipline === 'climbing').map(s => s.id)
       const climbingBySession = new Map<string, { grade: string; count: number; attempts: number }[]>()
       if (climbingIds.length > 0) {
-        const { data: sends, error: cErr } = await supabase
+        const sends = await fetchAll<{ session_id: string; grade: string; count: number; attempts: number }>((f, t) => supabase
           .from('climbing_sends')
-          .select('session_id, grade, count, attempts')
-          .in('session_id', climbingIds)
-        if (cErr) throw cErr
-        for (const row of sends ?? []) {
+          .select('session_id, grade, count, attempts', { count: 'exact' })
+          .eq('user_id', userId as string)
+          .order('id')
+          .range(f, t))
+        for (const row of sends) {
           const id = row.session_id as string
           const arr = climbingBySession.get(id) ?? []
           arr.push({ grade: row.grade as string, count: row.count as number, attempts: row.attempts as number })
@@ -156,19 +162,64 @@ export function useSessionHistory(userId: string | undefined) {
   })
 }
 
-/** Deletes a session (used for cardio + climbing entries in History); RLS restricts it to the
- *  owner and the DB cascades to the child rows (cardio_activities / climbing_sends). Invalidates
- *  the history list. */
+/** After a climbing session that set the stored hardest-grade record is deleted (or loses that
+ *  grade), rebuilds the record from the sends that are left, so a mistyped V12 does not count
+ *  forever. `previous` is what the record was before that session: a grade that predates the
+ *  logged history is kept. */
+export async function rebuildMaxGradeRecord(record: { id: string; previous_value: number | null }, userId: string): Promise<void> {
+  const sb = getSupabase()
+  const sends = await fetchAll<{ grade: string; session_id: string; sessions: { date: string } | null }>((f, t) => sb
+    .from('climbing_sends')
+    .select('grade, session_id, sessions(date)', { count: 'exact' })
+    .eq('user_id', userId)
+    .gt('count', 0)
+    .order('id')
+    .range(f, t) as never)
+  let best: { value: number; sessionId: string; date: string } | null = null
+  for (const s of sends) {
+    const value = parseVGrade(s.grade)
+    if (value == null || !s.sessions) continue
+    if (!best || value > best.value || (value === best.value && s.sessions.date < best.date)) best = { value, sessionId: s.session_id, date: s.sessions.date }
+  }
+  const prev = record.previous_value == null ? null : Number(record.previous_value)
+  const patch = best && (prev == null || best.value >= prev)
+    ? { value: best.value, previous_value: null, session_id: best.sessionId, date_achieved: best.date }
+    : prev != null ? { value: prev, previous_value: null, session_id: null } : null
+  const { error } = patch
+    ? await sb.from('personal_records').update(patch).eq('id', record.id)
+    : await sb.from('personal_records').delete().eq('id', record.id)
+  if (error) throw error
+}
+
+/** Deletes a session of any discipline; RLS restricts it to the owner and the DB cascades to the
+ *  child rows. The program cursor and training maxes are not rewound. */
 export function useDeleteSession() {
   const queryClient = useQueryClient()
   return useMutation<void, Error, string>({
     mutationFn: async (sessionId) => {
-      const { error } = await getSupabase().from('sessions').delete().eq('id', sessionId)
+      const sb = getSupabase()
+      const { data: records, error: prError } = await sb
+        .from('personal_records').select('id, user_id, previous_value').eq('session_id', sessionId).eq('pr_type', 'max_v_grade')
+      if (prError) throw prError
+      const { error } = await sb.from('sessions').delete().eq('id', sessionId)
       if (error) throw error
+      for (const r of records ?? []) await rebuildMaxGradeRecord(r, r.user_id)
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
-      queryClient.invalidateQueries({ queryKey: ['game'] })
+    onSettled: () => invalidateTraining(queryClient),
+  })
+}
+
+/** Corrects a saved session's date or length (own-row update; the sets and sends are untouched). */
+export function useUpdateSession() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, { sessionId: string; date: string; durationMinutes?: number | null }>({
+    mutationFn: async ({ sessionId, date, durationMinutes }) => {
+      const patch: Record<string, unknown> = { date }
+      if (durationMinutes !== undefined) patch.duration_minutes = durationMinutes
+      const { data, error } = await getSupabase().from('sessions').update(patch).eq('id', sessionId).select('id')
+      if (error) throw error
+      if (!data || data.length === 0) throw new Error('Session not found')
     },
+    onSettled: () => invalidateTraining(queryClient),
   })
 }

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { HOME_WORKOUT } from '../../domain'
+import { HOME_WORKOUT, localDateString } from '../../domain'
 import type { DraftExerciseKind } from '../../domain'
 
 /** One template exercise in the draft. `reps[i]` is set i's reps; 0 = not done yet. */
@@ -10,20 +10,13 @@ export interface HomeDraftExercise {
   reps: number[]
 }
 
-/** Local-calendar YYYY-MM-DD (not UTC, so a late-evening set doesn't land on tomorrow). */
-function todayLocal(): string {
-  const d = new Date()
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
 export interface HomeWorkoutDraftState {
   /** Idempotency key for the save RPC, minted on first use and persisted, so a save retried
    *  after an app restart reuses the same session row. */
   clientId: string | null
   date: string
+  /** The user chose the date themselves, so entering sets must not change it. */
+  datePicked?: boolean
   notes: string
   exercises: HomeDraftExercise[]
   ensureStarted: () => string
@@ -44,8 +37,8 @@ export function templateExercises(): HomeDraftExercise[] {
   }))
 }
 
-function freshDraft(): Pick<HomeWorkoutDraftState, 'clientId' | 'date' | 'notes' | 'exercises'> {
-  return { clientId: null, date: todayLocal(), notes: '', exercises: templateExercises() }
+function freshDraft(): Pick<HomeWorkoutDraftState, 'clientId' | 'date' | 'datePicked' | 'notes' | 'exercises'> {
+  return { clientId: null, datePicked: false, date: localDateString(), notes: '', exercises: templateExercises() }
 }
 
 function mapExercise(state: HomeWorkoutDraftState, exIdx: number, fn: (reps: number[]) => number[]) {
@@ -68,11 +61,16 @@ export const useHomeWorkoutDraft = create<HomeWorkoutDraftState>()(
         return id
       },
       setReps: (exIdx, setIdx, reps) =>
-        set((state) => mapExercise(state, exIdx, (r) => r.map((v, i) => (i === setIdx ? reps : v)))),
+        set((state) => ({
+          ...mapExercise(state, exIdx, (r) => r.map((v, i) => (i === setIdx ? reps : v))),
+          // The workout's day is the day of its first set, not the day the draft was created (the
+          // last save): otherwise a session done days later is filed under the old date.
+          ...(!state.datePicked && state.exercises.every((ex) => ex.reps.every((n) => n === 0)) ? { date: localDateString() } : {}),
+        })),
       addSet: (exIdx) => set((state) => mapExercise(state, exIdx, (r) => [...r, 0])),
       removeSet: (exIdx, setIdx) =>
         set((state) => mapExercise(state, exIdx, (r) => (r.length <= 1 ? r : r.filter((_, i) => i !== setIdx)))),
-      setDate: (date) => set({ date }),
+      setDate: (date) => { if (date) set({ date, datePicked: true }) },
       setNotes: (notes) => set({ notes }),
       reset: () => set({ ...freshDraft() }),
     }),
@@ -81,6 +79,7 @@ export const useHomeWorkoutDraft = create<HomeWorkoutDraftState>()(
       partialize: (state) => ({
         clientId: state.clientId,
         date: state.date,
+        datePicked: state.datePicked,
         notes: state.notes,
         exercises: state.exercises,
       }),

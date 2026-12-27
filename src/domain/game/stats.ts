@@ -1,8 +1,13 @@
+import { strengthRatios } from '../strengthStandards'
+
 /** STR / DEX / CON ability scores (3-20 scale, 10 = untested/average), derived only from real
  *  training data. Gear never changes these. */
 
-export interface AbilityScore { score: number; modifier: number; basis: string; tested: boolean }
-export interface CharacterStats { str: AbilityScore; dex: AbilityScore; con: AbilityScore; className: string }
+export interface AbilityScore { score: number; modifier: number; basis: string; tested: boolean
+  /** The score before rounding, to one decimal, so progress shows between whole points. */
+  exact: number
+}
+export interface CharacterStats { str: AbilityScore; dex: AbilityScore; con: AbilityScore; className: string; strBasis: 'lifts' | 'bodyweight' }
 
 // Tested scores never start below the untested 10: logging your first lift, climb or walk can
 // only keep or raise a stat, never make the hero weaker.
@@ -10,7 +15,20 @@ const TIER_SCORE = [10, 10, 11, 13, 16, 19] // index = tier (0 = below beginner)
 
 function ability(score: number, basis: string, tested: boolean): AbilityScore {
   const s = Math.max(tested ? 10 : 3, Math.min(20, Math.round(score)))
-  return { score: s, modifier: Math.floor((s - 10) / 2), basis, tested }
+  const exact = Math.round(Math.max(tested ? 10 : 3, Math.min(20, score)) * 10) / 10
+  return { exact, score: s, modifier: Math.floor((s - 10) / 2), basis, tested }
+}
+
+const LIFT_STANDARD: Record<string, string> = { squat: 'Squat', bench: 'Bench Press', deadlift: 'Barbell Deadlift', ohp: 'Overhead Press' }
+
+/** A lift's score, moving smoothly between tiers: 5 lb on the bar shows, not just a new tier.
+ *  `ratioPct` is e1RM / body weight x 100. */
+function liftScoreOf(lift: string, tier: number, ratioPct: number): number {
+  const base = TIER_SCORE[tier] ?? 10
+  const ratios = LIFT_STANDARD[lift] ? strengthRatios(LIFT_STANDARD[lift]) : null
+  if (!ratios || tier >= ratios.length) return base
+  const lo = ratios[tier - 1], hi = ratios[tier]
+  return base + (TIER_SCORE[tier + 1] - base) * Math.max(0, Math.min(1, (ratioPct / 100 - lo) / (hi - lo)))
 }
 
 export function computeStats(input: { metrics: Record<string, number>; recentCardioMinutes: number; recentStepDays: number; weeklyStreak: number }): CharacterStats {
@@ -19,7 +37,7 @@ export function computeStats(input: { metrics: Record<string, number>; recentCar
   // STR: the better of (a) the average barbell / weighted-pull-up tier and (b) bodyweight strength,
   // so logging body weight or one slow weighted set can never lower a calisthenics athlete's STR.
   const lifts = ['squat', 'bench', 'deadlift', 'ohp', 'wpullup']
-  const tierScores = lifts.map(l => m[`tier.${l}`]).filter((t): t is number => !!t).map(t => TIER_SCORE[t] ?? 10)
+  const tierScores = lifts.filter(l => !!m[`tier.${l}`]).map(l => liftScoreOf(l, m[`tier.${l}`], m[`ratio.${l}`] ?? 0))
   const liftScore = tierScores.length > 0 ? tierScores.reduce((a, b) => a + b, 0) / tierScores.length : 0
   const pulls = Math.max(m['set.maxReps.pullups'] ?? 0, m['set.maxReps.chinups'] ?? 0)
   const hasBw = (m['set.maxReps.pushups'] ?? 0) + pulls + (m['set.maxReps.dips'] ?? 0) > 0
@@ -42,7 +60,7 @@ export function computeStats(input: { metrics: Record<string, number>; recentCar
   const conTested = cardio + steps + streak + hold > 0
   const con = conTested ? ability(10 + cardio + steps + streak + hold, 'last 30 days of cardio and steps, weekly streak, longest hold', true) : ability(10, 'untested', false)
 
-  return { str, dex, con, className: className(str, dex, con) }
+  return { str, dex, con, className: className(str, dex, con), strBasis: liftScore >= bwScore ? 'lifts' : 'bodyweight' }
 }
 
 function className(str: AbilityScore, dex: AbilityScore, con: AbilityScore): string {

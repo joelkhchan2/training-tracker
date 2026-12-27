@@ -3,11 +3,13 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
-import { useDeleteSession } from '../../data/sessionHistory'
+import { DateField } from '../../components/ui/DateField'
+import { NumberField } from '../../components/ui/NumberField'
+import { useDeleteSession, useUpdateSession } from '../../data/sessionHistory'
 import { useSessionDetail, formatSet } from '../../data/sessionDetail'
 import type { ClimbingSendRow, SessionDetail, SessionHeader } from '../../data/sessionDetail'
 import { usePrefs } from '../settings/usePrefs'
-import { formatWeight, newProblemShare } from '../../domain'
+import { formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
 
 function HeaderCard({ header }: { header: SessionHeader }) {
   const unit = usePrefs(s => s.weightUnit)
@@ -19,9 +21,31 @@ function HeaderCard({ header }: { header: SessionHeader }) {
   ].filter(Boolean).join(' · ')
   return (
     <Card>
-      <p className="font-medium text-text">{header.date}</p>
+      <p className="font-medium text-text">{formatDay(header.date)}</p>
       {meta ? <p className="text-sm text-muted">{meta}</p> : null}
       {header.notes ? <p className="mt-2 text-sm text-muted">{header.notes}</p> : null}
+    </Card>
+  )
+}
+
+/** Fixes the two things that go wrong most: a workout filed under the wrong day, and one left running. */
+function EditCard({ detail, busy, onSave, onCancel }: {
+  detail: SessionDetail; busy: boolean
+  onSave: (patch: { date: string; durationMinutes?: number | null }) => void; onCancel: () => void
+}) {
+  const [date, setDate] = useState(detail.header.date)
+  const [minutes, setMinutes] = useState(detail.header.durationMinutes ?? 0)
+  const timed = detail.kind === 'strength'
+  return (
+    <Card className="space-y-4">
+      <DateField value={date} onChange={setDate} />
+      {timed ? <NumberField label="Length (min, 0 = not recorded)" value={minutes} onChange={setMinutes} min={0} max={600} step={5} integer /> : null}
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onCancel}>Cancel</Button>
+        <Button className="flex-1" disabled={busy || !isLoggableDate(date)} onClick={() => onSave({ date, ...(timed ? { durationMinutes: minutes > 0 ? minutes : null } : {}) })}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
     </Card>
   )
 }
@@ -46,7 +70,6 @@ function Body({ detail }: { detail: SessionDetail }) {
             </div>
           </Card>
         ))}
-        <p className="text-sm text-muted">Strength sessions can&apos;t be deleted yet.</p>
       </div>
     )
   }
@@ -90,14 +113,18 @@ function climbingLine(s: ClimbingSendRow): string {
 export function SessionDetailPage() {
   const { sessionId } = useParams()
   const nav = useNavigate()
-  const { data: detail, isLoading } = useSessionDetail(sessionId)
+  const { data: detail, isLoading, isError, refetch } = useSessionDetail(sessionId)
   const deleteSession = useDeleteSession()
+  const updateSession = useUpdateSession()
+  const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const canDelete = detail && detail.kind !== 'strength'
-
   function handleDelete() {
-    if (!sessionId || !window.confirm('Delete this session?')) return
+    if (!sessionId || !window.confirm(
+      detail?.kind === 'strength'
+        ? 'Delete this session and all its sets? Your program stays on its current day.'
+        : 'Delete this session?',
+    )) return
     setError(null)
     deleteSession.mutate(sessionId, {
       onSuccess: () => nav('/history'),
@@ -109,18 +136,38 @@ export function SessionDetailPage() {
     <AppShell title="Session" onBack={() => nav('/history')}>
       {isLoading ? (
         <p className="text-muted">Loading…</p>
+      ) : isError && !detail ? (
+        <Card className="space-y-3">
+          <p role="alert" className="text-text">Could not load this session. Check your signal.</p>
+          <Button fullWidth onClick={() => void refetch()}>Try again</Button>
+        </Card>
       ) : !detail ? (
         <Card><p className="text-muted">Session not found.</p></Card>
       ) : (
         <div className="space-y-4">
-          <HeaderCard header={detail.header} />
+          {editing ? (
+            <EditCard detail={detail} busy={updateSession.isPending} onCancel={() => setEditing(false)}
+              onSave={(patch) => {
+                if (!sessionId) return
+                setError(null)
+                updateSession.mutate({ sessionId, ...patch }, {
+                  onSuccess: () => setEditing(false),
+                  onError: () => setError('Could not save the change. Please try again.'),
+                })
+              }} />
+          ) : (
+            <div className="space-y-2">
+              <HeaderCard header={detail.header} />
+              <Button size="sm" variant="secondary" fullWidth onClick={() => setEditing(true)}>
+                {detail.kind === 'strength' ? 'Edit date or length' : 'Edit date'}
+              </Button>
+            </div>
+          )}
           <Body detail={detail} />
           {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
-          {canDelete ? (
-            <Button variant="secondary" fullWidth onClick={handleDelete} disabled={deleteSession.isPending}>
-              {deleteSession.isPending ? 'Deleting…' : 'Delete session'}
-            </Button>
-          ) : null}
+          <Button variant="ghost" fullWidth className="text-danger" onClick={handleDelete} disabled={deleteSession.isPending}>
+            {deleteSession.isPending ? 'Deleting…' : 'Delete session'}
+          </Button>
         </div>
       )}
     </AppShell>

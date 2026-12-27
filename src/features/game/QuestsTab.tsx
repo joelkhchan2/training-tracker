@@ -6,6 +6,8 @@ import type { DailyQuestKey, GameSnapshot, ResolvedTargets } from '../../domain/
 import { Burst } from './Effects'
 import { ProgressBar } from './GameBits'
 import { questIcon } from './icons'
+import { playSfx } from './sfx'
+import { localDateString } from '../../domain'
 import { Sprite } from './Sprite'
 import { HIGHLIGHT_BORDER, HIGHLIGHT_TEXT, formatMonth } from './gameUi'
 
@@ -13,7 +15,10 @@ type Targets = ResolvedTargets
 
 export interface QuestsTabProps {
   snapshot: GameSnapshot
-  questTargets: Targets
+  today: string
+  currentTargets: Targets
+  /** Targets in force from tomorrow: what the goals form edits. */
+  nextTargets: Targets
   onToggle: (key: DailyQuestKey, done: boolean) => void
   onSaveTargets: (t: Targets) => void
   onWager: (stake: number) => void
@@ -40,24 +45,29 @@ function fieldError(value: string, min: number, max: number): string | null {
 
 const chip = (active: boolean) => cn('min-h-11 rounded-full border px-3 text-sm', active ? 'border-accent font-semibold text-accent' : 'border-border text-muted')
 
-export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onWager, busy }: QuestsTabProps) {
+export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onToggle, onSaveTargets, onWager, busy }: QuestsTabProps) {
   const [editing, setEditing] = useState(false)
   // Quest just completed on this screen: plays a sparkle burst on it (presentation only).
   const [celebrate, setCelebrate] = useState<{ key: string; n: number } | null>(null)
   const toDraft = (): Draft => ({
-    puSets: String(questTargets.pushups.sets), puReps: String(questTargets.pushups.reps),
-    plSets: String(questTargets.pullups.sets), plReps: String(questTargets.pullups.reps),
-    weekly: String(snapshot.goals.nextWeeklySessions), steps: String(snapshot.goals.steps),
+    puSets: String(nextTargets.pushups.sets), puReps: String(nextTargets.pushups.reps),
+    plSets: String(nextTargets.pullups.sets), plReps: String(nextTargets.pullups.reps),
+    weekly: String(snapshot.goals.nextWeeklySessions), steps: String(nextTargets.steps ?? snapshot.goals.steps),
   })
   const [draft, setDraft] = useState<Draft>(toDraft)
   const [stake, setStake] = useState(25)
   const best = { pushups: snapshot.metrics['set.maxReps.pushups'] ?? 0, pullups: Math.max(snapshot.metrics['set.maxReps.pullups'] ?? 0, snapshot.metrics['set.maxReps.chinups'] ?? 0) }
   const allDone = snapshot.dailyQuests.every(q => q.done)
+  const clearRoll = snapshot.feed.find(e => e.kind === 'daily_clear' && localDateString(new Date(e.at)) === today) ?? null
+  const changed = JSON.stringify([nextTargets.pushups, nextTargets.pullups, nextTargets.steps]) !== JSON.stringify([currentTargets.pushups, currentTargets.pullups, currentTargets.steps])
   const { weeklyStreak } = snapshot
   const xp = snapshot.rules.xp
   const errors = Object.fromEntries(FIELDS.map(f => [f.key, fieldError(draft[f.key], f.min, f.max)])) as Record<keyof Draft, string | null>
   const valid = Object.values(errors).every(e => e == null)
-  const stakeOptions = [10, 25, 50, 100, snapshot.rules.wager.maxStake].filter((v, i, a) => a.indexOf(v) === i)
+  const maxStake = snapshot.rules.wager.maxStake
+  const stakeOptions = [10, 25, 50, 100, maxStake].filter((v, i, a) => v <= maxStake && a.indexOf(v) === i)
+  const minLeft = Math.min(snapshot.rules.wager.minSessionsLeft ?? 1, weeklyStreak.goal)
+  const tooLate = weeklyStreak.goal - weeklyStreak.thisWeekSessions < minLeft
 
   return (
     <div className="space-y-4">
@@ -68,25 +78,25 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
         </div>
         <ul className="space-y-2">
           {snapshot.dailyQuests.map(q => (
-            <li key={q.key} className={cn('relative flex items-center gap-3 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
+            <li key={q.key} className={cn('relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border p-3', q.done ? 'border-accent bg-bg' : 'border-border')}>
               <div key={q.done ? 'done' : 'todo'} className={cn('relative shrink-0', q.done ? 'game-pop' : 'opacity-70 grayscale-[60%]')}>
                 <Sprite id={questIcon(q.key)} size={34} />
                 {celebrate?.key === q.key && q.done ? <Burst key={celebrate.n} /> : null}
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-28">
                 <p className={cn('font-medium', q.done ? 'text-accent' : 'text-text')}>{q.done ? 'Done: ' : ''}{q.label}</p>
                 <p className="text-xs text-muted">{q.key === 'steps10k' ? 'Tap when you hit it' : q.target}{q.source === 'auto' ? ' · detected from your log' : ''} · +{xp.quest} XP</p>
               </div>
               {q.source === 'auto' ? null : (
-                <Button size="sm" variant={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => { if (!q.done) setCelebrate({ key: q.key, n: Date.now() }); onToggle(q.key, !q.done) }}>
-                  {q.done ? 'Undo' : 'Done'}
+                <Button size="sm" variant="secondary" disabled={busy} aria-label={`${q.done ? 'Undo' : 'Mark done'}: ${q.label}`} onClick={() => { if (!q.done) { setCelebrate({ key: q.key, n: Date.now() }); playSfx('quest') } onToggle(q.key, !q.done) }}>
+                  {q.done ? 'Undo' : 'Mark done'}
                 </Button>
               )}
             </li>
           ))}
         </ul>
         <p className="text-xs text-muted">
-          {allDone ? 'All clear today. You rolled the d20 for a bonus.' : `Clear all three for +${xp.dailyClear} XP and a d20 roll: a natural 20 adds +${xp.critDay} XP.`}
+          {allDone ? (clearRoll ? `All clear today: ${clearRoll.label.replace(/^.*?: /, '')} (+${clearRoll.xp} XP).` : 'All clear today.') : `Clear all three for +${xp.dailyClear} XP and a d20 roll: a natural 20 adds +${xp.critDay} XP.`}
           {' '}Sets you log in a home workout or gym session count automatically.
         </p>
 
@@ -100,7 +110,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
                 <label key={f.key} className="space-y-1 text-sm text-text">
                   <span className="block text-xs text-muted">{f.label}</span>
                   <input aria-label={f.label} aria-invalid={!!errors[f.key]} inputMode="numeric" type="number" min={f.min} max={f.max}
-                    step={f.key === 'steps' ? 500 : 1}
+                    step={1}
                     className={cn('min-h-11 w-full rounded-lg border bg-bg px-2 text-text', errors[f.key] ? 'border-danger' : 'border-border')}
                     value={draft[f.key]} onChange={e => setDraft({ ...draft, [f.key]: e.target.value })} />
                   {errors[f.key] ? <span className="block text-xs text-danger">{errors[f.key]}</span> : null}
@@ -117,7 +127,10 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
             </div>
           </form>
         ) : (
-          <button type="button" className="min-h-11 text-sm text-accent underline" onClick={() => { setDraft(toDraft()); setEditing(true) }}>Edit your goals</button>
+          <div>
+            <button type="button" className="min-h-11 text-sm text-accent underline" onClick={() => { setDraft(toDraft()); setEditing(true) }}>Edit your goals</button>
+            {changed ? <p className="text-xs text-muted">From tomorrow: push-ups {nextTargets.pushups.sets}x{nextTargets.pushups.reps}, pull-ups {nextTargets.pullups.sets}x{nextTargets.pullups.reps}, {(nextTargets.steps ?? snapshot.goals.steps).toLocaleString()} steps.</p> : null}
+          </div>
         )}
       </Card>
 
@@ -150,7 +163,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
           <span className="text-xs text-muted">{Math.min(snapshot.monthly.sessions, snapshot.monthly.goal)}/{snapshot.monthly.goal}</span>
         </div>
         <ProgressBar fraction={snapshot.monthly.sessions / snapshot.monthly.goal} label="Monthly challenge" />
-        <p className="text-xs text-muted">Your weekly goal on the 1st, times 4. +{snapshot.rules.monthly.xp} XP and a rare-or-better chest. The first session of each month also gives a fresh-start bonus.</p>
+        <p className="text-xs text-muted">Your weekly goal on the 1st, times 4 (less for a month you started partway). +{snapshot.rules.monthly.xp} XP and a rare-or-better chest. The first session of each month also gives a fresh-start bonus.</p>
       </Card>
 
       <Card className="space-y-2">
@@ -165,7 +178,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
             Last week was missed. Log {weeklyStreak.repairable.sessionsNeeded} sessions this week to restore your streak to {weeklyStreak.repairable.streak} weeks.
           </p>
         ) : null}
-        <p className="text-xs text-muted">A week counts when you reach your session goal. Rest days never break it. A missed week uses a streak freeze you already held; without one, a single missed week can be repaired by doing one extra session the week after.</p>
+        <p className="text-xs text-muted">A week counts when you reach your session goal. Rest days never break it. A missed week is covered by a streak freeze when you next hit your goal; without one, a single missed week can be repaired by doing one extra session the week after.</p>
       </Card>
 
       <Card className="space-y-2">
@@ -178,6 +191,8 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
           </p>
         ) : weeklyStreak.thisWeekSessions >= weeklyStreak.goal ? (
           <p className="text-sm text-muted">This week's goal is already met. You can wager again next Monday.</p>
+        ) : tooLate ? (
+          <p className="text-sm text-muted">Too late this week: a wager needs at least {minLeft} sessions still to go. You can wager again next Monday.</p>
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Stake">
@@ -191,7 +206,7 @@ export function QuestsTab({ snapshot, questTargets, onToggle, onSaveTargets, onW
             {snapshot.gp < stake ? <p className="text-xs text-muted">You have {snapshot.gp.toLocaleString()} GP.</p> : null}
           </div>
         )}
-        <p className="text-xs text-muted">Optional. Stake GP that you will hit this week's session goal; hit it and get {snapshot.rules.wager.payoutMultiplier}x back, miss it and the stake is gone. One wager per week, placed before the goal is met, up to {snapshot.rules.wager.maxStake} GP.</p>
+        <p className="text-xs text-muted">Optional. Stake GP that you will hit this week's session goal; hit it and get {snapshot.rules.wager.payoutMultiplier}x back, miss it and the stake is gone. One wager per week, placed {minLeft > 1 ? `with at least ${minLeft} sessions to go` : 'before the goal is met'}, up to {snapshot.rules.wager.maxStake} GP.</p>
       </Card>
     </div>
   )

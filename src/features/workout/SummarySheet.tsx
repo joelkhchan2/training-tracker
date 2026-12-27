@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { DetectedPR, LinearProgressionAction, PrType } from '../../domain'
 import { formatWeight, round1, toDisplayWeight, type WeightUnit } from '../../domain'
 import { Button } from '../../components/ui/Button'
@@ -38,6 +39,8 @@ export interface SummarySheetProps {
    *  (see WorkoutPage's `droppedExerciseNames`). Should be rare-to-never; shown as a visible
    *  warning (not just a dev console.warn) so data loss is never silent. */
   droppedExerciseNames?: string[]
+  /** What the session earned in the game, with its own buttons; replaces the plain Done button. */
+  rewards?: ReactNode
   onClose: () => void
 }
 
@@ -47,14 +50,14 @@ const PR_LABELS: Record<PrType, string> = {
   max_v_grade: 'max V-grade',
 }
 
-/** e.g. "🎉 Squat — new e1RM 265 (was 250)", or without the "(was …)" clause
+/** e.g. "New record: Squat e1RM 265 (was 250)", or without the "(was …)" clause
  *  when there was no prior record for that exercise/type. */
 function formatPr(pr: DetectedPR, unit: WeightUnit): string {
   const label = PR_LABELS[pr.prType]
   // e1rm/volume are weights; max_v_grade is a climbing grade and must NOT be converted.
   const fmt = (v: number) => (pr.prType === 'max_v_grade' ? `${v}` : formatWeight(v, unit))
   const was = pr.oldValue != null ? ` (was ${fmt(pr.oldValue)})` : ''
-  return `🎉 ${pr.exerciseName} — new ${label} ${fmt(pr.newValue)}${was}`
+  return `New record: ${pr.exerciseName} ${label} ${fmt(pr.newValue)}${was}`
 }
 
 /** e.g. "Squat 100 → 105 (+5)" for an increase, "Bench Press held (2/3 fails)" for a hold
@@ -86,9 +89,12 @@ export function SummarySheet({
   progressionOutcomes = [],
   trainingMaxBumps = [],
   droppedExerciseNames = [],
+  rewards,
   onClose,
 }: SummarySheetProps) {
   const unit = usePrefs((s) => s.weightUnit)
+  // An "increase" that changes nothing (a bodyweight lift with no load to add) is noise.
+  const shownOutcomes = progressionOutcomes.filter((o) => !(o.action.startsWith('increase') && o.nextWeight === o.previousWeight))
   return (
     <div
       role="dialog"
@@ -97,7 +103,7 @@ export function SummarySheet({
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center"
     >
       <div
-        className="w-full max-w-md space-y-4 rounded-t-2xl border border-border bg-surface p-6 sm:rounded-2xl"
+        className="max-h-[94dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-2xl border border-border bg-surface p-6 sm:rounded-2xl"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 1.5rem)' }}
       >
         <h2 className="text-xl font-semibold text-text">Workout complete</h2>
@@ -142,9 +148,9 @@ export function SummarySheet({
           </ul>
         ) : null}
 
-        {progressionOutcomes.length > 0 ? (
+        {shownOutcomes.length > 0 ? (
           <ul className="space-y-1">
-            {progressionOutcomes.map((outcome, i) => (
+            {shownOutcomes.map((outcome, i) => (
               <li key={`${outcome.exerciseName}-${i}`} className="text-sm font-medium text-text">
                 {formatProgressionOutcome(outcome, unit)}
               </li>
@@ -165,9 +171,11 @@ export function SummarySheet({
           </div>
         ) : null}
 
-        <Button fullWidth onClick={onClose}>
-          Done
-        </Button>
+        {rewards ?? (
+          <Button fullWidth onClick={onClose}>
+            Done
+          </Button>
+        )}
       </div>
     </div>
   )

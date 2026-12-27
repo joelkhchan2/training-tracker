@@ -62,7 +62,7 @@ export function CharacterTab({ snapshot, onGoToBag, onNewGame, busy }: { snapsho
         <h3 className="font-semibold text-text">Ability scores</h3>
         <div className="grid grid-cols-3 gap-2">
           {([['STR', stats.str], ['DEX', stats.dex], ['CON', stats.con]] as const).map(([k, a]) => (
-            <Stat key={k} label={k} value={a.score} sub={`${a.modifier >= 0 ? '+' : ''}${a.modifier}${a.tested ? '' : ' · untested'}`} />
+            <Stat key={k} label={k} value={a.exact} sub={`${a.modifier >= 0 ? '+' : ''}${a.modifier}${a.tested ? '' : ' · untested'}`} />
           ))}
         </div>
         <ul className="space-y-0.5 text-xs text-muted">

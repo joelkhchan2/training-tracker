@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { PrescribedExercise } from '../../domain/types'
+import type { Cursor, PrescribedExercise } from '../../domain/types'
 import type { DraftExerciseKind } from '../../domain/programDraft'
 
 export interface SessionSet {
@@ -12,6 +12,8 @@ export interface SessionSet {
    *  identify the AMRAP set and its target reps without re-deriving them from `scheme`. */
   isAmrap?: boolean
   targetReps?: number
+  /** Prescribed reps in reserve (stop this many short of failure). */
+  rir?: number
   /** The set's original index into the exercise's `scheme.sets`, captured at prescription
    *  time. Undefined for sets the user adds mid-session (not part of the prescription).
    *  Used by the save flow to match logged sets to prescribed sets by a stable key rather
@@ -65,6 +67,8 @@ export interface SessionExercise {
    *  logging-time field rendering is driven by `inputType`, not this. */
   kind: DraftExerciseKind
   tmKey?: string
+  /** The program's coaching note for this slot. */
+  coachNote?: string
   /** True for an added or replaced/swapped exercise (no longer the programmed lift). Drives
    *  save-path mint resolution and exclusion from progression. */
   adhoc?: boolean
@@ -161,6 +165,13 @@ export interface SessionState {
    *  ad-hoc session is logged on its own, never as a program day. Undefined on sessions persisted
    *  before this field existed, which reads (correctly) as a program session. */
   adhoc: boolean
+  /** The program day this session was started on. Finishing uses these, not wherever the program
+   *  is by then, so a workout finished late never completes the wrong day. Undefined on sessions
+   *  persisted before the fields existed. */
+  programId?: string | null
+  cursor?: Cursor | null
+  /** Last time a set was edited or ticked: the end time when a workout is left open. */
+  lastActivityAt?: string | null
 }
 
 export interface StartSessionMeta {
@@ -169,6 +180,8 @@ export interface StartSessionMeta {
   dayIndex: number
   clientId: string
   startedAt: string
+  programId?: string
+  cursor?: Cursor
 }
 
 /** Structurally the `PickedExercise` type from ExercisePicker; kept local so the store
@@ -243,6 +256,9 @@ const initialState: SessionState = {
   notes: '',
   bodyWeight: null,
   adhoc: false,
+  programId: null,
+  cursor: null,
+  lastActivityAt: null,
 }
 
 export const useSessionStore = create<SessionState & SessionActions>()(
@@ -267,6 +283,7 @@ export const useSessionStore = create<SessionState & SessionActions>()(
             exerciseName: ex.exerciseName,
             kind: 'strength',
             tmKey: ex.tmKey,
+            coachNote: ex.note,
             inputType,
             sets: ex.sets.map((s, i) => ({
               weight: s.weight ?? null,
@@ -275,6 +292,7 @@ export const useSessionStore = create<SessionState & SessionActions>()(
               isFsl: s.isFsl,
               isAmrap: s.isAmrap,
               targetReps: s.targetReps,
+              rir: s.rir,
               prescriptionIndex: i,
               prescribedWeight: s.weight,
               prescribedReps: s.reps,
@@ -294,6 +312,9 @@ export const useSessionStore = create<SessionState & SessionActions>()(
           notes: '',
           bodyWeight: null,
           adhoc: false,
+          programId: meta.programId ?? null,
+          cursor: meta.cursor ?? null,
+          lastActivityAt: null,
         })
       },
 
@@ -309,11 +330,15 @@ export const useSessionStore = create<SessionState & SessionActions>()(
           notes: '',
           bodyWeight: null,
           adhoc: true,
+          programId: null,
+          cursor: null,
+          lastActivityAt: null,
         })
       },
 
       updateSet: (exIdx, setIdx, patch, carryForward = true) => {
         set((state) => ({
+          lastActivityAt: new Date().toISOString(),
           exercises: state.exercises.map((ex, i) => {
             if (i !== exIdx) return ex
             const target = ex.sets[setIdx]
@@ -334,7 +359,8 @@ export const useSessionStore = create<SessionState & SessionActions>()(
                 if ('weight' in patch && s.prescribedWeight === edited.prescribedWeight) {
                   next = { ...next, weight: edited.weight }
                 }
-                if ('reps' in patch && s.prescribedReps === edited.prescribedReps) {
+                // An AMRAP set's reps are a one-off result, never a target for the sets after it.
+                if ('reps' in patch && !edited.isAmrap && !s.isAmrap && s.prescribedReps === edited.prescribedReps) {
                   next = { ...next, reps: edited.reps }
                 }
                 // Duration carry-forward: prescribedDurationSeconds is the SOLE
@@ -365,6 +391,7 @@ export const useSessionStore = create<SessionState & SessionActions>()(
 
       toggleDone: (exIdx, setIdx) => {
         set((state) => ({
+          lastActivityAt: new Date().toISOString(),
           exercises: state.exercises.map((ex, i) => {
             if (i !== exIdx) return ex
             return {
@@ -478,6 +505,9 @@ export const useSessionStore = create<SessionState & SessionActions>()(
         notes: state.notes,
         bodyWeight: state.bodyWeight,
         adhoc: state.adhoc,
+        programId: state.programId,
+        cursor: state.cursor,
+        lastActivityAt: state.lastActivityAt,
       }),
     },
   ),

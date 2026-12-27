@@ -150,6 +150,8 @@ export interface GameSession {
   date: string
   /** When the session was saved (ISO). Orders events and decides which gear was equipped. */
   at: string
+  /** When the row was created on the server, if known (a late log is saved after `at`). */
+  savedAt?: string
   sessionType: string | null
   bodyWeight: number | null
   durationMinutes: number | null

@@ -63,10 +63,17 @@ export interface Ruleset {
     hardClimbAttemptsGoal: number
     /** How many rotating quests join the fixed session quest each week. */
     rotating: number
+    /** Targets follow your own last 4 weeks instead of fixed numbers, full-clear quests are drawn
+     *  only for people who do nearly all of them, and no quest asks for more sessions than your
+     *  goal (training more than planned should never be what a quest pays for). */
+    adaptive?: boolean
     clearChestFloor: Rarity
   }
   monthly: { weeksPerMonth: number; xp: number; gp: number; chestFloor: Rarity }
-  wager: { maxStake: number; payoutMultiplier: number }
+  wager: { maxStake: number; payoutMultiplier: number
+    /** Sessions that must still be missing from the goal when staking (default 1), so it is a bet
+     *  and not a formality. */
+    minSessionsLeft?: number }
   /** Default daily step goal; the user can set their own (dated). */
   stepGoal: number
   /** Most streak freezes you can hold (extra ones earned are not banked), so a pile of freezes
@@ -109,7 +116,18 @@ export const RULESET_V1: Ruleset = {
   energy: { perSession: 10, perQuest: 2, cap: 50 },
 }
 
-export const RULESETS: readonly Ruleset[] = [RULESET_V1]
+/** After year-long simulations: quests people can reach, a wager that is a real bet and not 40% of all
+ *  gold, and energy that gets spent. Starts on a Monday, so no week is judged by two rulesets. */
+export const RULESET_V2: Ruleset = {
+  ...RULESET_V1,
+  id: 'v2',
+  effectiveFrom: '2027-01-04',
+  weekly: { ...RULESET_V1.weekly, hardClimbAttemptsGoal: 10, adaptive: true },
+  wager: { maxStake: 50, payoutMultiplier: 2, minSessionsLeft: 2 },
+  energy: { perSession: 6, perQuest: 1, cap: 30 },
+}
+
+export const RULESETS: readonly Ruleset[] = [RULESET_V1, RULESET_V2]
 
 /** The ruleset in force on a local date (latest effectiveFrom <= date). */
 export function rulesFor(date: string): Ruleset {

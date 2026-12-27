@@ -2,7 +2,9 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useAuth } from './lib/useAuth'
+import { isOnboardedLocally, markOnboarded } from './lib/onboardedFlag'
 import { getSupabase } from './data/supabase'
+import { Button } from './components/ui/Button'
 import { LoginPage } from './features/auth/LoginPage'
 import { AuthCallback } from './features/auth/AuthCallback'
 import { HomePage } from './features/home/HomePage'
@@ -24,25 +26,41 @@ import { HeroPage } from './features/game/HeroPage'
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading, user } = useAuth()
   const location = useLocation()
-  const [onboarded, setOnboarded] = useState<boolean | null>(null)
+  const userId = user?.id
+  // null = still asking; 'error' = could not ask (no signal), which is never read as "not set up".
+  const [fetched, setFetched] = useState<boolean | 'error' | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    if (!user) return
+    if (!userId || isOnboardedLocally(userId)) return
     let active = true
     const s = getSupabase()
     ;(async () => {
-      await s.from('profiles').upsert({ id: user.id }, { onConflict: 'id', ignoreDuplicates: true })
-      const { data } = await s.from('profiles').select('onboarding_complete').eq('id', user.id).single()
-      if (active) setOnboarded(Boolean(data?.onboarding_complete))
-    })()
+      const created = await s.from('profiles').upsert({ id: userId }, { onConflict: 'id', ignoreDuplicates: true })
+      const { data, error } = await s.from('profiles').select('onboarding_complete').eq('id', userId).single()
+      if (error ?? created?.error) throw error ?? created.error
+      if (data?.onboarding_complete) markOnboarded(userId)
+      if (active) setFetched(Boolean(data?.onboarding_complete))
+    })().catch(() => { if (active) setFetched('error') })
     return () => {
       active = false
     }
-  }, [user])
+  }, [userId, attempt])
 
   if (loading) return <p className="p-6">Loading…</p>
   if (!session) return <Navigate to="/login" replace />
+  // Read on every render, so finishing onboarding takes effect without a reload.
+  const onboarded = userId && isOnboardedLocally(userId) ? true : fetched
   if (onboarded === null) return <p className="p-6">Loading…</p>
+  if (onboarded === 'error') {
+    return (
+      <main className="mx-auto max-w-md space-y-4 p-6 text-text">
+        <h1 className="text-lg font-semibold">Can&apos;t reach the server</h1>
+        <p className="text-sm text-muted">Check your signal and try again. Nothing on this phone is lost.</p>
+        <Button fullWidth onClick={() => { setFetched(null); setAttempt(n => n + 1) }}>Try again</Button>
+      </main>
+    )
+  }
   if (!onboarded && location.pathname !== '/onboarding') return <Navigate to="/onboarding" replace />
   return <>{children}</>
 }

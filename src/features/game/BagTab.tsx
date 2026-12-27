@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { cn } from '../../lib/cn'
-import { RARITIES, rarityRank, sellValue, slotsForItem, type ChestGrant, type EquipSlot, type GameAction, type GameSnapshot, type GearItem, type GearSlot, type Rarity } from '../../domain/game'
+import { RARITIES, bestLoadout, equipPreview, rarityRank, sellValue, slotsForItem, type ChestGrant, type EquipSlot, type GameAction, type GameSnapshot, type GearItem, type GearSlot, type Rarity } from '../../domain/game'
 import { ConfirmRow, ItemCard } from './GameBits'
+import { Sprite } from './Sprite'
+import { chestSprite } from './sprites'
 import { SLOT_LABEL, rarityLabel, RARITY_TEXT, formatDate } from './gameUi'
 
 const PAGE = 20
@@ -29,6 +31,7 @@ export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabP
   const items = snapshot.inventory
     .filter(i => slot === 'all' || i.slot === slot)
     .sort((a, b) => Number(equippedIds.has(b.id)) - Number(equippedIds.has(a.id)) || rarityRank(b.rarity) - rarityRank(a.rarity) || b.ilvl - a.ilvl)
+  const upgrades = bestLoadout(snapshot).length
   const chests = [...snapshot.unopenedChests].reverse()
   const bulkCount = (r: Rarity) => snapshot.inventory.filter(i => !equippedIds.has(i.id) && rarityRank(i.rarity) <= rarityRank(r)).length
 
@@ -58,14 +61,15 @@ export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabP
         {chests.length === 0 ? <p className="text-sm text-muted">No chests. Earn them by levelling up, clearing weekly quests and unlocking rare achievements.</p> : (
           <ul className="space-y-2">
             {chests.slice(0, chestsShown).map(c => (
-              <li key={c.key} className="flex items-center justify-between gap-2 rounded-xl border border-border p-2">
-                <div className="min-w-0">
+              <li key={c.key} className="flex items-center gap-3 rounded-xl border border-border p-2">
+                <Sprite id={chestSprite(c.floor)} size={48} />
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-text">{c.label}</p>
                   <p className="text-xs text-muted">
                     {formatDate(c.earnedAt)} · item level {c.ilvl}{c.floor ? <> · <span className={RARITY_TEXT[c.floor]}>{rarityLabel(c.floor)} or better</span></> : null}
                   </p>
                 </div>
-                <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={busy} onClick={() => onOpenChest(c)}>Roll d20</Button>
+                <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={busy} aria-label={`Roll d20: ${c.label}, ${formatDate(c.earnedAt)}`} onClick={() => onOpenChest(c)}>Roll d20</Button>
               </li>
             ))}
           </ul>
@@ -86,6 +90,7 @@ export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabP
           <h3 className="font-semibold text-text">Inventory</h3>
           <span className="text-sm text-muted">{Math.max(0, snapshot.enchantScrolls)} scroll{snapshot.enchantScrolls === 1 ? '' : 's'} · {Math.max(0, snapshot.rerollTokens)} reroll token{snapshot.rerollTokens === 1 ? '' : 's'}</span>
         </div>
+        {upgrades > 0 ? <Button size="sm" fullWidth disabled={busy} onClick={() => run({ type: 'equipBest' })}>Equip best ({upgrades} upgrade{upgrades === 1 ? '' : 's'})</Button> : null}
         <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by slot">
           {(['all', 'head', 'chest', 'hands', 'legs', 'feet', 'trinket'] as SlotFilter[]).map(s => (
             <button key={s} type="button" aria-pressed={slot === s} onClick={() => { setSlot(s); setShown(PAGE) }}
@@ -111,11 +116,13 @@ export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabP
           <ul className="space-y-2">
             {items.slice(0, shown).map(it => {
               const equipped = equippedIds.has(it.id)
+              const gain = equipPreview(snapshot, it)
               return (
                 <li key={it.id}>
                   <ItemCard item={it} footer={
                     <>
                       {equipped ? <span className="self-center text-xs font-semibold text-accent">Equipped</span> : null}
+                      {gain && gain.atk > 0 ? <span className="w-full text-xs font-semibold text-[var(--rarity-uncommon)]">Upgrade: ATK +{gain.atk}, HP +{gain.hp}</span> : null}
                       {equipButtons(it)}
                       <Button size="sm" variant="secondary" disabled={busy || snapshot.enchantScrolls < 1} onClick={() => run({ type: 'enchant', itemId: it.id })}>
                         {it.enchant ? 'Re-enchant' : 'Enchant'}
@@ -135,7 +142,7 @@ export function BagTab({ snapshot, busy, run, onOpenChest, onOpenMany }: BagTabP
         )}
         {items.length > shown ? <Button size="sm" variant="ghost" fullWidth onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, items.length - shown)} more of {items.length - shown}</Button> : null}
         <p className="text-xs text-muted">
-          Item level grows with your hero level. Enchant adds (or replaces) one bonus using a scroll; Reforge rerolls an item's bonuses using a reroll token.
+          Item level grows with your hero level. Enchant adds (or replaces) one bonus using a scroll; Reforge rerolls an item's bonuses and raises it to your level, using a reroll token.
           Bonus caps: +25% XP per type, +50% GP, +3 luck, -30% shop prices. Unequip an item to sell it.
         </p>
         <p className="text-xs text-muted">Rarities: {RARITIES.map(r => rarityLabel(r)).join(' < ')}</p>
