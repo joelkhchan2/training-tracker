@@ -1,14 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { HOME_WORKOUT, localDateString } from '../../domain'
-import type { DraftExerciseKind } from '../../domain'
-
-/** One template exercise in the draft. `reps[i]` is set i's reps; 0 = not done yet. */
-export interface HomeDraftExercise {
-  exerciseName: string
-  kind: DraftExerciseKind
-  reps: number[]
-}
+import { localDateString, matchHomeDraft } from '../../domain'
+import type { HomeDraftExercise, HomeWorkoutItem } from '../../domain'
+import { usePrefs } from '../settings/usePrefs'
 
 export interface HomeWorkoutDraftState {
   /** Idempotency key for the save RPC, minted on first use and persisted, so a save retried
@@ -20,25 +14,19 @@ export interface HomeWorkoutDraftState {
   notes: string
   exercises: HomeDraftExercise[]
   ensureStarted: () => string
+  /** Follow the user's list after it was edited here or on another device. */
+  followList: (list: readonly HomeWorkoutItem[]) => void
   setReps: (exIdx: number, setIdx: number, reps: number) => void
   addSet: (exIdx: number) => void
   removeSet: (exIdx: number, setIdx: number) => void
   setDate: (date: string) => void
   setNotes: (notes: string) => void
-  /** Back to a blank template with a new key, after a successful save. */
+  /** Back to a blank copy of the list with a new key, after a successful save. */
   reset: () => void
 }
 
-export function templateExercises(): HomeDraftExercise[] {
-  return HOME_WORKOUT.map((item) => ({
-    exerciseName: item.exerciseName,
-    kind: item.kind,
-    reps: Array.from({ length: Math.max(1, item.sets) }, () => 0),
-  }))
-}
-
 function freshDraft(): Pick<HomeWorkoutDraftState, 'clientId' | 'date' | 'datePicked' | 'notes' | 'exercises'> {
-  return { clientId: null, datePicked: false, date: localDateString(), notes: '', exercises: templateExercises() }
+  return { clientId: null, datePicked: false, date: localDateString(), notes: '', exercises: matchHomeDraft(usePrefs.getState().homeWorkout, []) }
 }
 
 function mapExercise(state: HomeWorkoutDraftState, exIdx: number, fn: (reps: number[]) => number[]) {
@@ -60,6 +48,7 @@ export const useHomeWorkoutDraft = create<HomeWorkoutDraftState>()(
         set({ clientId: id })
         return id
       },
+      followList: (list) => set((state) => ({ exercises: matchHomeDraft(list, state.exercises) })),
       setReps: (exIdx, setIdx, reps) =>
         set((state) => ({
           ...mapExercise(state, exIdx, (r) => r.map((v, i) => (i === setIdx ? reps : v))),

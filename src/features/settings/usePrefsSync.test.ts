@@ -88,6 +88,23 @@ describe('usePrefsSync — hydrate: server-wins', () => {
 
     unmount()
   })
+
+  it('takes the home list from the server, but keeps this device\'s when an older app version wrote a blob without one', async () => {
+    trackUpdates()
+    const mine = [{ exerciseName: 'Dips', kind: 'bodyweight' as const, sets: 4 }]
+    const { homeWorkout: _, ...old } = { ...DEFAULT_PREFS, theme: 'navy' as const }
+    usePrefs.setState({ homeWorkout: mine })
+    useProfileMock.mockReturnValue(profileResult({ ui_prefs: old, units: 'lbs', onboarding_complete: true } as unknown as ProfileRow))
+    const first = renderHook(() => usePrefsSync())
+    await waitFor(() => expect(usePrefs.getState().theme).toBe('navy'))
+    expect(usePrefs.getState().homeWorkout).toEqual(mine)
+    first.unmount()
+
+    useProfileMock.mockReturnValue(profileResult({ ui_prefs: { ...old, homeWorkout: [] }, units: 'lbs', onboarding_complete: true } as unknown as ProfileRow))
+    const second = renderHook(() => usePrefsSync())
+    await waitFor(() => expect(usePrefs.getState().homeWorkout).toEqual([]))
+    second.unmount()
+  })
 })
 
 describe('usePrefsSync — hydrate: seed-up', () => {

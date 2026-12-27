@@ -1,4 +1,5 @@
 import type { WeightUnit } from '../../domain/weight'
+import { cleanHomeWorkout, type HomeWorkoutItem } from '../../domain/presets/homeWorkout'
 import type { Units } from '../../domain/types'
 
 export type ConcreteThemeId =
@@ -32,6 +33,8 @@ export interface Prefs {
    *  that lift (e.g. "tuck front lever", "3s pause"). Shown every time the exercise is logged.
    *  Persisted and synced like the rest of prefs. */
   exerciseNotes: Record<string, string>
+  /** The user's own home workout list, edited on that screen. Starts as `HOME_WORKOUT`. */
+  homeWorkout: HomeWorkoutItem[]
 }
 
 export const PREFS_KEY = 'tt-prefs'
@@ -48,6 +51,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoFillSets: true,
   autoFillSetsByExercise: {},
   exerciseNotes: {},
+  homeWorkout: cleanHomeWorkout(undefined),
 }
 
 export const THEMES: { id: ConcreteThemeId; label: string; group: 'core' | 'seasonal'; mode: 'dark' | 'light'; bg: string; surface: string; accent: string }[] = [
@@ -118,6 +122,7 @@ export function coercePrefs(p: Partial<Prefs>): Prefs {
     autoFillSets: typeof p.autoFillSets === 'boolean' ? p.autoFillSets : DEFAULT_PREFS.autoFillSets,
     autoFillSetsByExercise: coerceAutoFillMap(p.autoFillSetsByExercise),
     exerciseNotes: coerceNotesMap(p.exerciseNotes),
+    homeWorkout: cleanHomeWorkout(p.homeWorkout),
   }
 }
 

@@ -11,7 +11,7 @@ import { coercePrefs, unitsToWeightUnit, writePrefs, DEFAULT_PREFS, type Prefs }
 function extractPrefs(state: ReturnType<typeof usePrefs.getState>): Prefs {
   const {
     setTheme, setFontFamily, setFontScale, setWeightUnit,
-    setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote,
+    setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
     ...prefsOnly
   } = state
   return prefsOnly
@@ -76,7 +76,9 @@ export function usePrefsSync(): void {
 
     if (profile.ui_prefs != null) {
       // Server-wins: a previously-synced device already has a canonical blob.
-      const validated = coercePrefs(profile.ui_prefs)
+      // A blob without a home list was written by an app version that predates it (another device not
+      // updated yet, which rewrites the whole blob): keep this device's list, do not reset it.
+      const validated = coercePrefs({ ...profile.ui_prefs, homeWorkout: profile.ui_prefs.homeWorkout ?? usePrefs.getState().homeWorkout })
       usePrefs.setState(validated)
       writePrefs(validated)
       initPrefs() // re-applies theme/font/scale to the DOM — bare setState doesn't
