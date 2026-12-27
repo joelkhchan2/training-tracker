@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { applyPrefs, readPrefs, writePrefs, type FontId, type Prefs, type ThemeId, type WeekStartDay } from './prefs'
+import { cleanHomeWorkout, type HomeWorkoutItem } from '../../domain/presets/homeWorkout'
 import type { WeightUnit } from '../../domain/weight'
 
 function systemPrefersDark(): boolean {
@@ -41,6 +42,7 @@ interface PrefsState extends Prefs {
   setAutoFillForExercise: (exerciseName: string, value: boolean) => void
   /** Set the persistent note for one exercise name; a blank note removes the entry. */
   setExerciseNote: (exerciseName: string, note: string) => void
+  setHomeWorkout: (homeWorkout: HomeWorkoutItem[]) => void
 }
 
 export const usePrefs = create<PrefsState>((set, get) => {
@@ -69,6 +71,7 @@ export const usePrefs = create<PrefsState>((set, get) => {
       setAutoFillSets,
       setAutoFillForExercise,
       setExerciseNote,
+      setHomeWorkout,
       ...prefsOnly
     } = get()
     const next: Prefs = { ...prefsOnly, ...patch }
@@ -96,6 +99,7 @@ export const usePrefs = create<PrefsState>((set, get) => {
       else delete next[exerciseName]
       persistApply({ exerciseNotes: next })
     },
+    setHomeWorkout: (homeWorkout) => persistApply({ homeWorkout: cleanHomeWorkout(homeWorkout) }),
   }
 })
 

@@ -1,7 +1,7 @@
 import { HOME_WORKOUT_SESSION_TYPE } from '../../domain'
+import type { HomeDraftExercise } from '../../domain'
 import { useSessionStore } from '../workout/sessionStore'
 import { useHomeWorkoutDraft } from './homeWorkoutDraftStore'
-import type { HomeDraftExercise } from './homeWorkoutDraftStore'
 
 /** One-time move for a home workout started before it had its own screen: such a session lived
  *  in the shared strength session store (so it showed on the climbing and gym screens). Its

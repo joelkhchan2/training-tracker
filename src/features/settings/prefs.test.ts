@@ -55,6 +55,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
         weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
         autoFillSetsByExercise: { 'Front Lever': false },
         exerciseNotes: { 'Front Lever': 'tuck' },
+        homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
       },
       { setItem: (k, v) => { store[k] = v } },
     )
@@ -65,6 +66,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
       weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { 'Front Lever': false },
       exerciseNotes: { 'Front Lever': 'tuck' },
+      homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
     })
   })
 
@@ -126,6 +128,7 @@ describe('coercePrefs (extracted from readPrefs)', () => {
       weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { Squat: false, 'Bench Press': true },
       exerciseNotes: { Squat: '3s pause' },
+      homeWorkout: [{ exerciseName: 'Dips', kind: 'bodyweight', sets: 4 }],
     }
     expect(coercePrefs(full)).toEqual(full)
   })

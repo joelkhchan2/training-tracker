@@ -14,6 +14,8 @@ import type { WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { SavedScreen } from '../game/SavedScreen'
 import { useGameBefore, type SavedMark } from '../game/useGameBefore'
+import { usePrefs } from '../settings/usePrefs'
+import { EditHomeWorkout } from './EditHomeWorkout'
 import { useHomeWorkoutDraft } from './homeWorkoutDraftStore'
 
 /** The home workout: its own screen and its own persisted draft, separate from the gym and
@@ -31,6 +33,9 @@ export function HomeWorkoutPage() {
   const setDate = useHomeWorkoutDraft((s) => s.setDate)
   const setNotes = useHomeWorkoutDraft((s) => s.setNotes)
   const ensureStarted = useHomeWorkoutDraft((s) => s.ensureStarted)
+  const followList = useHomeWorkoutDraft((s) => s.followList)
+  const list = usePrefs((s) => s.homeWorkout)
+  const [editing, setEditing] = useState(false)
   const resetDraft = useHomeWorkoutDraft((s) => s.reset)
   const saveWorkout = useSaveWorkout()
   const [saving, setSaving] = useState(false)
@@ -39,6 +44,7 @@ export function HomeWorkoutPage() {
   const [saved, setSaved] = useState<SavedMark | null>(null)
 
   useEffect(() => { ensureStarted() }, [ensureStarted])
+  useEffect(() => { followList(list) }, [followList, list])
 
   const loggedSets = exercises.reduce((n, ex) => n + ex.reps.filter((r) => r > 0).length, 0)
 
@@ -61,8 +67,8 @@ export function HomeWorkoutPage() {
             exercise_id: exerciseId,
             set_number: ++setNumber,
             weight: null,
-            reps,
-            duration_seconds: null,
+            reps: ex.timed ? null : reps,
+            duration_seconds: ex.timed ? reps : null,
             rpe: null,
             is_warmup: false,
             order_index: orderIndex++,
@@ -91,26 +97,39 @@ export function HomeWorkoutPage() {
 
   if (saved) return <SavedScreen title="Home workout saved" saved={saved} doneTo="/history" />
 
+  if (editing) {
+    return (
+      <AppShell title="Edit home list" onBack={() => setEditing(false)}>
+        <EditHomeWorkout onDone={() => setEditing(false)} />
+      </AppShell>
+    )
+  }
+
   return (
-    <AppShell title="Home workout" onBack={() => nav('/')}>
+    <AppShell title="Home workout" onBack={() => nav('/')} right={<Button variant="secondary" size="sm" disabled={saving} onClick={() => setEditing(true)}>Edit list</Button>}>
       <div className="space-y-4">
         <p className="text-sm text-muted">
-          Reps are kept on this device as you enter them, so log each set whenever you do it and tap
+          Sets are kept on this device as you enter them, so log each set whenever you do it and tap
           Finish at the end of the day.
         </p>
         {exercises.map((ex, exIdx) => (
-          <Card key={ex.exerciseName} className="space-y-3">
-            <p className="font-semibold text-text">{ex.exerciseName}</p>
+          <Card key={`${ex.exerciseName}|${ex.timed ? 's' : 'r'}`} className="space-y-3">
+            <div>
+              <p className="font-semibold text-text">{ex.exerciseName}</p>
+              {ex.timed ? <p className="text-sm text-muted">Seconds held</p> : null}
+              {ex.offList ? <p className="text-sm text-muted">No longer in your list. These sets stay here until you save them.</p> : null}
+            </div>
             {ex.reps.map((reps, setIdx) => (
               <div key={setIdx} className="flex items-end gap-2">
                 <span className="w-12 shrink-0 pb-3 text-sm text-muted">Set {setIdx + 1}</span>
                 <NumberField
                   className="flex-1"
-                  label={`${ex.exerciseName} set ${setIdx + 1} reps`}
+                  label={`${ex.exerciseName} set ${setIdx + 1} ${ex.timed ? 'seconds' : 'reps'}`}
                   labelClassName="sr-only"
                   value={reps}
                   onChange={(v) => setReps(exIdx, setIdx, v)}
                   min={0}
+                  step={ex.timed ? 5 : 1}
                   integer
                   compact
                 />
@@ -131,6 +150,7 @@ export function HomeWorkoutPage() {
             </Button>
           </Card>
         ))}
+        {exercises.length === 0 ? <p className="text-sm text-muted">Your list is empty. Tap Edit list to add the exercises you do at home.</p> : null}
         <Card className="space-y-4">
           <DateField value={date} onChange={setDate} hint={loggedSets > 0 && date !== localDateString() ? 'These sets are from another day. Change the date if that is wrong.' : undefined} />
           <Textarea label="Notes (optional)" value={notes} onChange={setNotes} rows={2} />

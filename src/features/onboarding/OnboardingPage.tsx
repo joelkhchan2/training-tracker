@@ -35,7 +35,7 @@ export function OnboardingPage() {
     usePrefs.getState().setWeightUnit(unitsToWeightUnit(units))
     const {
       setTheme, setFontFamily, setFontScale, setWeightUnit,
-      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote,
+      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
       ...ui_prefs
     } = usePrefs.getState()
     setSaving(true)
