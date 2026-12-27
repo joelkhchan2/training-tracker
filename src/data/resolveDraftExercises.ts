@@ -3,18 +3,12 @@ import type { DraftExerciseKind, ProgramDraft } from '../domain/programDraft'
 import { hardNormalizeExerciseName } from '../domain'
 import { buildHardKeyMap, followCanonical, type CanonicalizableRow } from './canonical'
 
-/** trim + collapse internal whitespace + lowercase, for use as a map key.
- *  Replicated (not imported) from resolveExerciseIds.ts's normalizeName, which
- *  isn't exported there — kept byte-for-byte identical so both resolvers match
- *  the same catalog rows. Do not edit resolveExerciseIds.ts; preset activation
- *  still depends on it as-is. */
+/** trim + collapse internal whitespace + lowercase, for use as a map key. */
 function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
-/** The draft's own exercise kind decides the minted row's exercise_type — unlike
- *  resolveExerciseIds.ts, which always mints 'weighted' (fine for presets, which
- *  are strength-only today; the builder also supports bodyweight exercises). */
+/** The exercise's own kind decides the minted row's exercise_type. */
 function exerciseTypeFor(kind: DraftExerciseKind): 'weighted' | 'bodyweight' {
   return kind === 'bodyweight' ? 'bodyweight' : 'weighted'
 }
@@ -27,7 +21,7 @@ function exerciseTypeFor(kind: DraftExerciseKind): 'weighted' | 'bodyweight' {
  *  every page into one array before running the normal in-memory matching below. */
 const CATALOG_PAGE_SIZE = 1000
 
-type CatalogRow = CanonicalizableRow
+type CatalogRow = CanonicalizableRow & { user_id?: string | null }
 
 async function fetchActiveCatalog(
   supabase: ReturnType<typeof getSupabase>,
@@ -44,7 +38,7 @@ async function fetchActiveCatalog(
       // canonical_id undefined, followCanonical() falls back to the alias's
       // own id every time, and no mocked test catches it unless the mock
       // itself is asked to honor the requested columns.
-      .select('id, name, canonical_id')
+      .select('id, name, canonical_id, user_id')
       .eq('is_active', true)
       .or(`user_id.is.null,user_id.eq.${userId}`)
       .order('id')
@@ -56,7 +50,8 @@ async function fetchActiveCatalog(
     if (page.length < CATALOG_PAGE_SIZE) break
     from += CATALOG_PAGE_SIZE
   }
-  return rows
+  // The user's own rows last, so that for the same name in both places theirs (with its history) wins.
+  return rows.sort((a, b) => Number(!!a.user_id) - Number(!!b.user_id))
 }
 
 /**

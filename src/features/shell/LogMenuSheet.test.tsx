@@ -69,6 +69,12 @@ describe('LogMenuSheet', () => {
     expect(useSessionStore.getState().exercises).toHaveLength(1)
   })
 
+  it('picking Quick set opens it, from any screen', () => {
+    render(<LogMenuSheet open onClose={vi.fn()} exclude="strength" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quick set' }))
+    expect(nav).toHaveBeenCalledWith('/quick-set')
+  })
+
   it('clicking the backdrop closes without navigating', () => {
     const onClose = vi.fn()
     const { container } = render(<LogMenuSheet open onClose={onClose} />)

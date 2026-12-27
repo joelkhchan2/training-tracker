@@ -3,6 +3,8 @@ import { exerciseKey } from '../exerciseProgress'
 
 /** `sessions.session_type` for a home session, and the label History shows for it. */
 export const HOME_WORKOUT_SESSION_TYPE = 'Home workout'
+/** The session that holds the sets added one at a time with "Quick set": one per day. */
+export const QUICK_SETS_SESSION_TYPE = 'Quick sets'
 
 /** One exercise of the home list: work without added weight, `sets` empty sets to start. */
 export interface HomeWorkoutItem {

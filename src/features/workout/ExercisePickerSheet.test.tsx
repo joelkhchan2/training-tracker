@@ -1,42 +1,38 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { testCatalog } from '../../data/testCatalog'
 import { ExercisePickerSheet } from './ExercisePickerSheet'
-import type { ExerciseListItem } from '../../data/exerciseCatalog'
-
-const { useCommonExercises } = vi.hoisted(() => ({
-  useCommonExercises: vi.fn((): { data: ExerciseListItem[] } => ({ data: [] })),
-}))
+import { SubstituteSheet } from './SubstituteSheet'
 
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
-vi.mock('../../data/exerciseCatalog', () => ({ useExerciseSearch: () => ({ data: [] }) }))
-// ExercisePicker now calls these two hooks itself; this test harness has no
-// QueryClientProvider, so stub them out too.
-vi.mock('../../data/favoriteExercises', () => ({
-  useFavoriteExercises: () => ({ items: [], ids: new Set() }),
-  useToggleFavorite: () => ({ mutate: vi.fn() }),
-}))
-vi.mock('../../data/recentExercises', () => ({ useRecentExercises: () => ({ data: [] }) }))
-vi.mock('../../data/commonExercises', () => ({ useCommonExercises }))
+vi.mock('../../data/exerciseCatalog', () => ({ useExerciseCatalog: () => testCatalog([{ id: 'sq', name: 'Squat' }, { id: 'lp', name: 'Leg Press' }]) }))
+vi.mock('../../data/favoriteExercises', () => ({ useFavoriteIds: () => [], isFavorite: () => false, useToggleFavorite: () => ({ mutate: vi.fn() }) }))
 
 describe('ExercisePickerSheet', () => {
-  it('routes a custom pick to onPick and can be closed', () => {
-    const onPick = vi.fn(); const onClose = vi.fn()
+  it('passes the pick on and can be closed', () => {
+    const onPick = vi.fn(), onClose = vi.fn()
     render(<ExercisePickerSheet onPick={onPick} onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
-    fireEvent.change(screen.getByLabelText('Custom exercise name'), { target: { value: 'Kayak' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Kayak', kind: 'strength', exerciseType: null })
+    fireEvent.click(screen.getByRole('button', { name: /^Squat/ }))
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ exerciseName: 'Squat' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(onClose).toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
+})
 
-  it('passes useCommonExercises data to the picker as Suggested, labeled "Common"', () => {
-    useCommonExercises.mockReturnValue({
-      data: [{ id: 'ex-fp', name: 'Face Pulls', exerciseType: 'weighted', primaryMuscles: null, equipment: null }],
-    })
-    render(<ExercisePickerSheet onPick={vi.fn()} onClose={vi.fn()} />)
-
-    expect(screen.getByText('Common')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Face Pulls' })).toBeInTheDocument()
+describe('SubstituteSheet', () => {
+  const props = { currentExerciseId: 'sq', currentName: 'Squat', onClose: vi.fn() }
+  it('lists stand-ins and swaps for this session only by default', () => {
+    const onPick = vi.fn()
+    render(<SubstituteSheet {...props} canPersist onPick={onPick} />)
+    expect(screen.getByText('Instead of Squat')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Leg Press/ }))
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ exerciseId: 'lp' }), false)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Change in my program/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Leg Press/ }))
+    expect(onPick).toHaveBeenLastCalledWith(expect.objectContaining({ exerciseId: 'lp' }), true)
+  })
+  it('hides the program option where there is no program slot', () => {
+    render(<SubstituteSheet {...props} canPersist={false} onPick={vi.fn()} />)
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 })

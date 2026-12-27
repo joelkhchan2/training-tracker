@@ -40,6 +40,7 @@ export function useLogMenuActions() {
     climbingEnabled,
     startStrength,
     startHome,
+    goQuickSet: () => nav('/quick-set'),
     goCardio: () => nav('/cardio/new'),
     goClimbing: () => nav('/climbing/new'),
   }
@@ -62,7 +63,7 @@ export interface LogMenuOption {
  *  already reachable another way on the current screen — e.g. the one already being logged
  *  here, or one with its own inline "+ Add exercise" affordance on this page already). */
 export function useLogMenuOptions(exclude?: LogMenuExclusion | LogMenuExclusion[]): LogMenuOption[] {
-  const { cardioEnabled, climbingEnabled, startStrength, startHome, goCardio, goClimbing } = useLogMenuActions()
+  const { cardioEnabled, climbingEnabled, startStrength, startHome, goQuickSet, goCardio, goClimbing } = useLogMenuActions()
   const excluded = new Set<LogMenuExclusion>(exclude == null ? [] : Array.isArray(exclude) ? exclude : [exclude])
   const options: LogMenuOption[] = []
   if (!excluded.has('strength')) {
@@ -72,6 +73,7 @@ export function useLogMenuOptions(exclude?: LogMenuExclusion | LogMenuExclusion[
   if (!excluded.has('home')) {
     options.push({ id: 'home', discipline: 'strength', label: 'Home workout', onSelect: startHome })
   }
+  options.push({ id: 'quick', discipline: 'strength', label: 'Quick set', onSelect: goQuickSet })
   if (!excluded.has('cardio') && cardioEnabled) options.push({ id: 'cardio', discipline: 'cardio', label: 'Cardio', onSelect: goCardio })
   if (!excluded.has('climbing') && climbingEnabled) options.push({ id: 'climbing', discipline: 'climbing', label: 'Climbing', onSelect: goClimbing })
   return options

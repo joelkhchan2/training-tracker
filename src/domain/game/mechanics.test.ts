@@ -3,7 +3,7 @@ import { applyGameAction, GameActionError } from './actions'
 import { computeGame } from './engine'
 import { RULESET_V1 } from './rules'
 import { assignWeeklyQuests } from './weekly'
-import { emptyGameState, type GameInput, type GameState } from './types'
+import { DEFAULT_QUEST_TARGETS, emptyGameState, type GameInput, type GameState } from './types'
 
 const sess = (id: string, date: string, discipline = 'strength') =>
   ({ id, discipline, date, at: `${date}T10:00:00.000Z`, sessionType: null, bodyWeight: 155, durationMinutes: null })
@@ -150,5 +150,43 @@ describe('loot randomness', () => {
       owned.add(it.unique!.key)
     }
     expect(owned.size).toBe(UNIQUES.length)
+  })
+})
+
+describe('quick sets', () => {
+  const day = '2027-02-03'
+  const quick = (n: number, name = 'Push-ups', reps = 20) => ({ s: { ...sess('q', day), sessionType: 'Quick sets' }, sets: Array.from({ length: n }, () => ({ sessionId: 'q', exerciseName: name, weight: null, reps, durationSeconds: null, isWarmup: false })) })
+  const play = (n: number, dates: string[] = [], reps = 20) => {
+    const base = input(dates, '2027-02-04')
+    const q = quick(n, 'Push-ups', reps)
+    return computeGame(n ? { ...base, sessions: [...base.sessions, q.s], sets: [...base.sets, ...q.sets] } : base)
+  }
+  it('a few are worth their sets and the daily quest, but are not a session', () => {
+    const { sets, reps } = DEFAULT_QUEST_TARGETS.pushups
+    const snap = play(sets, [], reps)
+    const xp = snap.rules.xp
+    expect(snap.feed.filter(e => e.kind !== 'achievement').reduce((n, e) => n + e.xp, 0)).toBe(sets * xp.strengthPerSet + xp.quest)
+    expect(snap.metrics['reps.pushups']).toBe(sets * reps)
+    expect(snap.metrics['sessions.total'] ?? 0).toBe(0)
+    expect(snap.weeklyStreak.thisWeekSessions).toBe(0)
+  })
+  it('five make a session', () => {
+    expect(play(5).weeklyStreak.thisWeekSessions).toBe(1)
+    expect(play(5).metrics['sessions.total']).toBe(1)
+  })
+  it('never take anything from a workout that day, however many there are', () => {
+    const gym = play(0, [day]).totalXp
+    for (const n of [1, 4, 5, 12]) expect(play(n, [day], 1).totalXp).toBeGreaterThan(gym)
+    expect(play(12, [day], 1).feed.some(f => f.label.startsWith('Strength session') && f.label.includes('same-day'))).toBe(false)
+  })
+  it('one more set never earns less', () => {
+    for (const dates of [[], [day]]) for (let n = 1, last = 0; n <= 12; n++) { const xp = play(n, dates).totalXp; expect(xp).toBeGreaterThanOrEqual(last); last = xp }
+  })
+  it('leave a rest day a rest day', () => {
+    const base = input([...Array.from({ length: 12 }, (_, i) => `2027-01-${String(i + 11)}`), '2027-02-01'], '2027-02-04')
+    const q = quick(2)
+    const rest = Array.from({ length: 40 }, (_, i) => computeGame({ ...base, userId: `u${i}`, sessions: [...base.sessions, q.s], sets: [...base.sets, ...q.sets] }).weeklyQuests.find(w => w.key === 'w_rest')).filter(w => w != null)
+    expect(rest.length).toBeGreaterThan(0)
+    for (const w of rest) expect(w.progress).toBe(Math.min(2, w.target)) // the 2nd and the 3rd
   })
 })

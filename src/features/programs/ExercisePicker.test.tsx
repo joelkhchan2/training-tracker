@@ -1,185 +1,122 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ExerciseCatalog } from '../../data/exerciseCatalog'
+import { testCatalog } from '../../data/testCatalog'
+import { exerciseUsage } from '../../domain'
 import { ExercisePicker } from './ExercisePicker'
-import type { ExerciseListItem } from '../../data/exerciseCatalog'
 
-const { useExerciseSearch } = vi.hoisted(() => ({ useExerciseSearch: vi.fn() }))
-const { useFavoriteExercises, useToggleFavorite, mockToggleMutate } = vi.hoisted(() => {
-  const mockToggleMutate = vi.fn()
-  return { useFavoriteExercises: vi.fn(), useToggleFavorite: vi.fn(() => ({ mutate: mockToggleMutate })), mockToggleMutate }
-})
-const { useRecentExercises } = vi.hoisted(() => ({ useRecentExercises: vi.fn() }))
+const h = vi.hoisted(() => ({ useExerciseCatalog: vi.fn<() => ExerciseCatalog>(), favorites: [] as string[], toggle: vi.fn() }))
+vi.mock('../../data/exerciseCatalog', () => ({ useExerciseCatalog: h.useExerciseCatalog }))
+vi.mock('../../data/favoriteExercises', async (original) => ({ ...(await original<object>()), useFavoriteIds: () => h.favorites, useToggleFavorite: () => ({ mutate: h.toggle }) }))
+vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
+vi.mock('../../lib/useToday', () => ({ useToday: () => '2030-01-10' }))
 
-vi.mock('../../data/exerciseCatalog', () => ({ useExerciseSearch }))
-vi.mock('../../data/favoriteExercises', () => ({ useFavoriteExercises, useToggleFavorite }))
-vi.mock('../../data/recentExercises', () => ({ useRecentExercises }))
-vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
-
-const squat: ExerciseListItem = { id: 'ex-squat', name: 'Squat', exerciseType: 'weighted', primaryMuscles: null, equipment: null }
-const pullup: ExerciseListItem = { id: 'ex-pullup', name: 'Pull-up', exerciseType: 'bodyweight', primaryMuscles: null, equipment: null }
-const squatWithSubtitle: ExerciseListItem = { id: 'ex-squat', name: 'Squat', exerciseType: 'weighted', primaryMuscles: 'quadriceps, glutes', equipment: 'barbell' }
-
-/** Wires the mocked hook to only return `results` once the picker has searched
- *  the exact `term` — i.e. it exercises the picker's search-on-submit wiring
- *  (the real hook only fires on the committed term, never per keystroke). */
-function stubSearch(term: string, results: ExerciseListItem[]) {
-  useExerciseSearch.mockImplementation((t: string) => ({ data: t === term ? results : [] }))
-}
+const ROWS = ['Squat', 'Leg Press', 'Bench Press', 'Pull-ups', 'Dead Hang', 'Hammer Curl', 'Cable Crunch', 'Front Squat'].map(name => ({ id: name, name }))
+const logged = (names: string[]) => exerciseUsage({
+  sessions: names.map((_, i) => ({ id: `s${i}`, date: `2030-01-0${i + 1}` })),
+  sets: names.map((exerciseName, i) => ({ sessionId: `s${i}`, exerciseName, weight: 50, reps: 5, durationSeconds: null })),
+}, '2030-01-10')
+const type = (value: string) => fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value } })
+const listed = () => screen.getAllByRole('listitem').map(li => within(li).getAllByRole('button')[0].firstChild?.textContent)
+const sections = () => screen.getAllByRole('heading', { level: 3 }).map(x => x.textContent)
 
 beforeEach(() => {
-  useExerciseSearch.mockReset()
-  useExerciseSearch.mockReturnValue({ data: [] })
-  useFavoriteExercises.mockReset()
-  useFavoriteExercises.mockReturnValue({ items: [], ids: new Set() })
-  useRecentExercises.mockReset()
-  useRecentExercises.mockReturnValue({ data: [] })
-  mockToggleMutate.mockReset()
+  h.favorites = []
+  h.toggle.mockReset()
+  h.useExerciseCatalog.mockReturnValue(testCatalog(ROWS, logged(['Hammer Curl', 'Hammer Curl', 'Bench Press'])))
 })
 
-function search(term: string) {
-  fireEvent.change(screen.getByLabelText('Search exercises'), { target: { value: term } })
-  fireEvent.click(screen.getByRole('button', { name: 'Search' }))
-}
-
 describe('ExercisePicker', () => {
-  it('shows matching catalog results after searching a term', () => {
-    stubSearch('squ', [squat])
+  it('opens on what the user trains most, then favorites, then well-known ones, each once', () => {
+    h.favorites = ['Cable Crunch', 'Bench Press']
     render(<ExercisePicker onPick={vi.fn()} />)
-
-    expect(screen.queryByRole('button', { name: 'Squat' })).not.toBeInTheDocument()
-
-    search('squ')
-
-    expect(screen.getByRole('button', { name: 'Squat' })).toBeInTheDocument()
+    expect(sections()).toEqual(['Your most used', 'Favorites', 'Well known'])
+    expect(listed().slice(0, 3)).toEqual(['Hammer Curl', 'Bench Press', 'Cable Crunch'])
+    expect(new Set(listed()).size).toBe(ROWS.length)
+    expect(screen.getByText(/Biceps · 2 sessions, last/)).toBeInTheDocument()
   })
-
-  it('calls onPick with the exercise name, kind "strength", and the result id as exerciseId for a non-bodyweight catalog row', () => {
-    stubSearch('squ', [squat])
-    const onPick = vi.fn()
-    render(<ExercisePicker onPick={onPick} />)
-
-    search('squ')
-    fireEvent.click(screen.getByRole('button', { name: 'Squat' }))
-
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Squat', kind: 'strength', exerciseId: 'ex-squat', exerciseType: 'weighted' })
-  })
-
-  it('calls onPick with kind "bodyweight" and the result id as exerciseId for a bodyweight catalog row', () => {
-    stubSearch('pul', [pullup])
-    const onPick = vi.fn()
-    render(<ExercisePicker onPick={onPick} />)
-
-    search('pul')
-    fireEvent.click(screen.getByRole('button', { name: 'Pull-up' }))
-
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Pull-up', kind: 'bodyweight', exerciseId: 'ex-pullup', exerciseType: 'bodyweight' })
-  })
-
-  it('hides the custom-exercise form until "+ Custom exercise" is tapped', () => {
+  it('has something to show a new user', () => {
+    h.useExerciseCatalog.mockReturnValue(testCatalog(ROWS))
     render(<ExercisePicker onPick={vi.fn()} />)
-
-    expect(screen.queryByLabelText('Custom exercise name')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
-
-    expect(screen.getByLabelText('Custom exercise name')).toBeInTheDocument()
+    expect(sections()).toEqual(['Well known'])
   })
-
-  it('add-custom affordance calls onPick with the typed name and selected kind, without touching the catalog', () => {
-    // No supabase mock is wired up at all here — if the picker created a catalog
-    // row itself (rather than staying resolution-free) this test would blow up
-    // trying to reach a real/undefined Supabase client.
+  it('leads with stand-ins when replacing an exercise', () => {
+    render(<ExercisePicker onPick={vi.fn()} similarTo={{ id: null, name: 'Squat' }} />)
+    expect(sections()[0]).toBe('Instead of Squat')
+    expect(listed()[0]).not.toBe('Squat')
+    expect(listed().slice(0, 2).sort()).toEqual(['Front Squat', 'Leg Press'])
+  })
+  it('searches while typing', () => {
+    render(<ExercisePicker onPick={vi.fn()} />)
+    type('pullup')
+    expect(listed()).toEqual(['Pull-ups'])
+    type('')
+    expect(sections()).toContain('Your most used')
+  })
+  it('filters by muscle and equipment, and says so when nothing fits', () => {
+    render(<ExercisePicker onPick={vi.fn()} />)
+    fireEvent.click(within(screen.getByRole('group', { name: 'Muscle' })).getByRole('button', { name: 'Legs' }))
+    expect(listed().sort()).toEqual(['Front Squat', 'Leg Press', 'Squat'])
+    fireEvent.click(within(screen.getByRole('group', { name: 'Equipment' })).getByRole('button', { name: 'Cable' }))
+    expect(screen.getByRole('status')).toHaveTextContent('No exercises fit these filters.')
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(sections()).toContain('Your most used')
+  })
+  it('gives the pick its id and how its sets are entered', () => {
     const onPick = vi.fn()
     render(<ExercisePicker onPick={onPick} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
-    fireEvent.change(screen.getByLabelText('Custom exercise name'), { target: { value: 'Zercher Squat' } })
-    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'bodyweight' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
-
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Zercher Squat', kind: 'bodyweight', exerciseType: null })
+    for (const [q, name] of [['squat', 'Squat'], ['pull', 'Pull-ups'], ['hang', 'Dead Hang']]) { type(q); fireEvent.click(screen.getAllByRole('button', { name: new RegExp(`^${name}`) })[0]) }
+    expect(onPick.mock.calls.map(c => c[0])).toEqual([
+      { exerciseName: 'Squat', kind: 'strength', exerciseId: 'Squat', exerciseType: 'weighted' },
+      { exerciseName: 'Pull-ups', kind: 'bodyweight', exerciseId: 'Pull-ups', exerciseType: 'bodyweight' },
+      { exerciseName: 'Dead Hang', kind: 'strength', exerciseId: 'Dead Hang', exerciseType: 'timed' },
+    ])
   })
-
-  it('defaults the add-custom kind to strength', () => {
+  it('stars without picking', () => {
     const onPick = vi.fn()
+    h.favorites = ['Bench Press']
     render(<ExercisePicker onPick={onPick} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
-    fireEvent.change(screen.getByLabelText('Custom exercise name'), { target: { value: 'Sled Push' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
-
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Sled Push', kind: 'strength', exerciseType: null })
-  })
-
-  it('does not call onPick for add-custom when the name is blank', () => {
-    const onPick = vi.fn()
-    render(<ExercisePicker onPick={onPick} />)
-
-    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
-
+    fireEvent.click(screen.getByRole('button', { name: 'Unfavorite Bench Press' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite Squat' }))
+    expect(h.toggle.mock.calls.map(c => [c[0].item.name, c[0].isFavorited])).toEqual([['Bench Press', true], ['Squat', false]])
     expect(onPick).not.toHaveBeenCalled()
   })
 
-  it('renders Suggested, then Favorites, then Recent, in that order, when the term is empty', () => {
-    useFavoriteExercises.mockReturnValue({ items: [squat], ids: new Set(['ex-squat']) })
-    useRecentExercises.mockReturnValue({ data: [pullup] })
-    render(<ExercisePicker onPick={vi.fn()} suggested={[pullup]} suggestedLabel="Common" />)
-
-    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Common', 'Favorites', 'Recent'])
+  it('carries an unmatched search into the custom form and can add a timed one', () => {
+    const onPick = vi.fn()
+    render(<ExercisePicker onPick={onPick} />)
+    type('Wall sit')
+    expect(screen.getByText(/No match for “Wall sit”/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '+ Add “Wall sit” as a custom exercise' }))
+    fireEvent.change(screen.getByLabelText('Counted in'), { target: { value: 'timed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
+    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Wall sit', kind: 'bodyweight', exerciseType: 'timed' })
   })
-
-  it('omits a section entirely when it has zero items (no heading, no placeholder)', () => {
-    useFavoriteExercises.mockReturnValue({ items: [squat], ids: new Set(['ex-squat']) })
-    // suggested not passed, Recent stays empty
-    render(<ExercisePicker onPick={vi.fn()} />)
-
-    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Favorites'])
+  it('uses the existing exercise for a custom name that is only another spelling', () => {
+    const onPick = vi.fn()
+    render(<ExercisePicker onPick={onPick} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
+    fireEvent.change(screen.getByLabelText('Custom exercise name'), { target: { value: 'pullups' } })
+    expect(screen.getByText(/Already in the list as/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Pull-ups' }))
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ exerciseId: 'Pull-ups' }))
   })
-
-  it('shows just search + custom (no headings) when suggested/Favorites/Recent are all empty', () => {
-    render(<ExercisePicker onPick={vi.fn()} />)
-
-    expect(screen.queryAllByRole('heading')).toHaveLength(0)
-    expect(screen.getByLabelText('Search exercises')).toBeInTheDocument()
+  it('does nothing for a blank custom name', () => {
+    const onPick = vi.fn()
+    render(<ExercisePicker onPick={onPick} />)
+    fireEvent.click(screen.getByRole('button', { name: '+ Custom exercise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add exercise' }))
+    expect(onPick).not.toHaveBeenCalled()
+  })
+  it('says when the list is loading or failed, and still lets a name be typed', () => {
+    const refetch = vi.fn()
+    h.useExerciseCatalog.mockReturnValue({ ...testCatalog([]), isLoading: true })
+    const { rerender } = render(<ExercisePicker onPick={vi.fn()} />)
+    expect(screen.getByText('Loading exercises…')).toBeInTheDocument()
+    h.useExerciseCatalog.mockReturnValue({ ...testCatalog([]), isError: true, refetch })
+    rerender(<ExercisePicker onPick={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '+ Custom exercise' })).toBeInTheDocument()
-  })
-
-  it('every row shows its formatted subtitle and a star toggle', () => {
-    useFavoriteExercises.mockReturnValue({ items: [squatWithSubtitle], ids: new Set(['ex-squat']) })
-    render(<ExercisePicker onPick={vi.fn()} />)
-
-    expect(screen.getByText('quadriceps · barbell')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Unfavorite Squat' })).toBeInTheDocument()
-  })
-
-  it('tapping a favorited row\'s star calls mutate({ item, isFavorited: true }) and does not call onPick', () => {
-    useFavoriteExercises.mockReturnValue({ items: [squatWithSubtitle], ids: new Set(['ex-squat']) })
-    const onPick = vi.fn()
-    render(<ExercisePicker onPick={onPick} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Unfavorite Squat' }))
-
-    expect(mockToggleMutate).toHaveBeenCalledWith({ item: squatWithSubtitle, isFavorited: true })
-    expect(onPick).not.toHaveBeenCalled()
-  })
-
-  it('tapping an unfavorited row\'s star calls mutate({ item, isFavorited: false })', () => {
-    useRecentExercises.mockReturnValue({ data: [pullup] })
-    render(<ExercisePicker onPick={vi.fn()} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Favorite Pull-up' }))
-
-    expect(mockToggleMutate).toHaveBeenCalledWith({ item: pullup, isFavorited: false })
-  })
-
-  it('tapping the row itself (not the star) still calls onPick with the existing shape', () => {
-    useFavoriteExercises.mockReturnValue({ items: [squatWithSubtitle], ids: new Set(['ex-squat']) })
-    const onPick = vi.fn()
-    render(<ExercisePicker onPick={onPick} />)
-
-    fireEvent.click(screen.getByRole('button', { name: /^Squat/ }))
-
-    expect(onPick).toHaveBeenCalledWith({ exerciseName: 'Squat', kind: 'strength', exerciseId: 'ex-squat', exerciseType: 'weighted' })
   })
 })

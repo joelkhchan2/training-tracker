@@ -151,6 +151,7 @@ export function useSaveProgram() {
       return { programId, userId }
     },
     onSuccess: ({ userId }) => {
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
     },
   })
@@ -250,6 +251,7 @@ export function useUpdateProgram() {
     },
     onSuccess: ({ userId }) => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
     },
   })
@@ -293,6 +295,7 @@ export function useUpdateProgramDetails() {
     },
     onSuccess: ({ userId }) => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
     },
   })
@@ -355,6 +358,7 @@ export function useSwapProgramExercise() {
     },
     onSuccess: ({ userId }) => {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
     },
   })
@@ -390,6 +394,7 @@ export function useDeleteProgram() {
     onSuccess: ({ userId }) => {
       queryClient.invalidateQueries({ queryKey: ['publicPrograms', userId] })
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
+      queryClient.invalidateQueries({ queryKey: ['exerciseCatalog'] })
     },
   })
 }
