@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Cursor, PrescribedExercise } from '../../domain/types'
+import { openSlot } from '../../domain/progression'
+import type { Cursor, OpenSlot, PrescribedExercise } from '../../domain/types'
 import type { DraftExerciseKind } from '../../domain/programDraft'
 
 export interface SessionSet {
@@ -69,6 +70,8 @@ export interface SessionExercise {
   tmKey?: string
   /** The program's coaching note for this slot. */
   coachNote?: string
+  /** Reps and sets the program asks for where it leaves the weight open; drives the "Next" line. */
+  open?: OpenSlot
   /** True for an added or replaced/swapped exercise (no longer the programmed lift). Drives
    *  save-path mint resolution and exclusion from progression. */
   adhoc?: boolean
@@ -284,6 +287,7 @@ export const useSessionStore = create<SessionState & SessionActions>()(
             kind: 'strength',
             tmKey: ex.tmKey,
             coachNote: ex.note,
+            open: ex.open ?? openSlot(ex.sets),
             inputType,
             sets: ex.sets.map((s, i) => ({
               weight: s.weight ?? null,

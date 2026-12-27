@@ -6,6 +6,7 @@ import { useTraining } from '../../data/training'
 import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
 import { ClimbingTab } from './ClimbingTab'
+import { Insights } from './Insights'
 import { RecordsTab } from './RecordsTab'
 import { StrengthTab } from './StrengthTab'
 
@@ -38,7 +39,10 @@ export function ProgressPage() {
           ))}
         </div>
         {training ? (
-          tab === 'strength' ? <StrengthTab training={training} /> : tab === 'climbing' ? <ClimbingTab training={training} /> : <RecordsTab training={training} />
+          <>
+          {tab === 'records' ? null : <Insights training={training} />}
+          {tab === 'strength' ? <StrengthTab training={training} /> : tab === 'climbing' ? <ClimbingTab training={training} /> : <RecordsTab training={training} />}
+          </>
         ) : isError ? (
           <Card className="space-y-3">
             <p role="alert" className="text-text">Could not load your progress. Check your signal.</p>

@@ -77,7 +77,8 @@ export interface Program {
 export interface Cursor { dayIndex: number; week: number; cycle: number }
 
 export interface PrescribedSet { weight?: number; reps?: number; durationSeconds?: number; isFsl?: boolean; isAmrap?: boolean; targetReps?: number; rir?: number }
-export interface PrescribedExercise { exerciseName: string; tmKey?: string; sets: PrescribedSet[]; note?: string }
+export interface PrescribedExercise { exerciseName: string; tmKey?: string; sets: PrescribedSet[]; note?: string; /** The program's own reps and sets where it leaves the weight open, kept when last session's numbers are filled in. */ open?: OpenSlot }
+export interface OpenSlot { reps: number | null; sets: number }
 
 // ----- Logging / analytics inputs -----
 export interface LoggedSet { exerciseName: string; weight: number; reps: number }

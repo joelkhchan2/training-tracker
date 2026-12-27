@@ -10,6 +10,7 @@ import { useExerciseHistory } from '../../data/exerciseHistory'
 import type { ExerciseHistorySession } from '../../data/exerciseHistory'
 import { SetRow } from './SetRow'
 import { ExerciseHistorySheet } from './ExerciseHistorySheet'
+import { NextTargetLine } from './NextTargetLine'
 import { useSessionStore } from './sessionStore'
 import type { ExerciseInputType, SessionExercise } from './sessionStore'
 import { formatDay, formatDuration, formatWeight, type WeightUnit } from '../../domain'
@@ -122,6 +123,7 @@ function ExerciseNote({ exerciseName }: { exerciseName: string }) {
 export function ExerciseCard({ exIdx, exercise, exerciseId, onReplace, onRemove }: ExerciseCardProps) {
   const addSet = useSessionStore((s) => s.addSet)
   const setInputType = useSessionStore((s) => s.setInputType)
+  const sessionType = useSessionStore((s) => s.sessionType)
   const volume = doneVolume(exercise)
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: exercise.id })
   const style = { transform: CSS.Transform.toString(transform), transition }
@@ -211,6 +213,8 @@ export function ExerciseCard({ exIdx, exercise, exerciseId, onReplace, onRemove 
         {exercise.coachNote ? <p className="text-xs text-muted">{exercise.coachNote}</p> : null}
 
         <ExerciseNote exerciseName={exercise.exerciseName} />
+
+        <NextTargetLine exercise={exercise} history={history} sessionType={sessionType} unit={weightUnit} />
 
         {last && lastTop ? (
           <p className="text-xs text-muted">

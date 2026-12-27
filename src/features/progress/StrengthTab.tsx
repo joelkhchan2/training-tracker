@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { Card } from '../../components/ui/Card'
 import { TrendChart } from '../../components/ui/TrendChart'
 import type { Training } from '../../data/training'
-import { mainLifts, toDisplayWeight } from '../../domain'
+import { followedLifts, toDisplayWeight } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
 import { LiftCard } from './LiftCard'
 import { unitScale, weightText } from './progressFormat'
@@ -10,7 +10,7 @@ import { unitScale, weightText } from './progressFormat'
 export function StrengthTab({ training }: { training: Training }) {
   const nav = useNavigate()
   const unit = usePrefs(s => s.weightUnit)
-  const lifts = mainLifts(training.exercises)
+  const { main: lifts, also } = followedLifts(training.exercises, training.today)
   const { weeklySets, bodyWeights } = training
   const max = Math.max(1, ...weeklySets.map(g => Math.max(g.perWeek, g.previousPerWeek)))
   const trained = weeklySets.some(g => g.perWeek > 0 || g.previousPerWeek > 0)
@@ -22,6 +22,13 @@ export function StrengthTab({ training }: { training: Training }) {
           : <Card><p className="text-muted">Log squat, bench, deadlift, overhead press or pull-ups to follow them here.</p></Card>}
         {lifts.length > 0 ? <p className="text-xs text-muted">Now means your best estimate from the last 8 weeks. Levels compare it with your body weight. Tap a lift for its full history.</p> : null}
       </section>
+
+      {also.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-text">Most trained lately</h2>
+          {also.map(e => <LiftCard key={e.key} e={e} training={training} />)}
+        </section>
+      ) : null}
 
       {trained ? (
         <section className="space-y-3">

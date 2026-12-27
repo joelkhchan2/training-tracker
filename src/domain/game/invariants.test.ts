@@ -41,6 +41,7 @@ function richInput(): GameInput {
     sessions.push(sess(`ca${i}`, d, 'cardio'))
     cardio.push({ sessionId: `ca${i}`, activity: ['Running', 'Swimming', 'Rowing', 'Cycling', 'Walking', 'Hiking'][i % 6], durationMinutes: 60, distanceKm: 12 })
   })
+  climbs.push({ sessionId: 'cl7', grade: 'V17', count: 1, attempts: 1, repeatCount: 0, repeatAttempts: 0 })
   // Streak repair: hit the goal (3) in the week of Jan 3, miss Jan 10, then goal + 1 (4) from Jan 17.
   for (const d of ['2028-01-03', '2028-01-04', '2028-01-05', '2028-01-17', '2028-01-18', '2028-01-19', '2028-01-20']) {
     sessions.push(sess(`r${d}`, d, 'strength'))

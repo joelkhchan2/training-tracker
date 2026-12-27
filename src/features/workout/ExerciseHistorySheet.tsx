@@ -63,7 +63,7 @@ export function ExerciseHistorySheet({ exerciseId, exerciseName, onClose }: Exer
           <p className="text-muted">No history yet for this exercise.</p>
         ) : (
           <ul className="space-y-2">
-            {sessions.map((s) => (
+            {sessions.slice(0, 10).map((s) => (
               <li key={s.sessionId} className="rounded-xl border border-border bg-bg p-3">
                 <div className="flex justify-between text-sm">
                   <span className="font-medium text-text">{formatDay(s.date)}</span>

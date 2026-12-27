@@ -305,12 +305,15 @@ export function computeGame(raw: GameInput): GameSnapshot {
     if (r.chestFloor) chests.push({ key: ck(`ach:${def.key}`), label: `Feat: ${def.name}`, earnedAt: at, floor: r.chestFloor, ilvl: curLevel })
   }
 
+  // Easiest first, so the check can stop at the first step still out of reach.
   const defsByMetric = groupBy(ACHIEVEMENTS.filter(d => !d.meta), d => d.metric)
+  const stepsDone = new Map<string, number>()
   const checkAchievements = (at: string) => {
     for (const m of [...touched].sort()) {
-      for (const def of defsByMetric.get(m) ?? []) {
-        if (!unlocked.has(def.key) && (metrics[m] ?? 0) >= def.threshold) unlock(def, at)
-      }
+      const steps = defsByMetric.get(m) ?? []
+      let i = stepsDone.get(m) ?? 0
+      while (i < steps.length && (metrics[m] ?? 0) >= steps[i].threshold) unlock(steps[i++], at)
+      stepsDone.set(m, i)
     }
     touched.clear()
   }
@@ -692,7 +695,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
           const flashes = Math.max(0, 2 * newSends - newAtt)
           add('climb.flashes', flashes)
           if (flashes > 0) max('climb.maxFlashPlus1', n + 1)
-          for (let g = 4; g <= Math.min(8, n); g++) add(`climb.sendsFrom.${g}`, newSends)
+          for (let g = 4; g <= n; g++) add(`climb.sendsFrom.${g}`, newSends)
         }
         if (maxBefore >= 0 && n >= maxBefore) add('climb.hardAttempts', att)
         if (maxBefore >= 0 && n >= maxBefore - 1) bump(week, 'hardClimbAttempts', att, at)
@@ -876,11 +879,21 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const level = levelFromXp(totalXp)
   const gpEarned = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 ? s + e.amount : s), 0)
   const gpEarnedOutsideAchievements = ledger.reduce((s, e) => (e.currency === 'gp' && e.amount > 0 && !e.source.startsWith('ach:') && !e.source.endsWith(':void') ? s + e.amount : s), 0)
-  const achievements: AchievementStatus[] = ACHIEVEMENTS.map(def => ({
+  const hiddenSteps = new Set<string>()
+  const every: AchievementStatus[] = ACHIEVEMENTS.map(def => ({
     def,
     unlockedAt: unlocked.get(def.key) ?? null,
     value: def.meta ? metaValue(def, timelines, gpEarnedOutsideAchievements) : metrics[def.metric] ?? 0,
   }))
+  // Generated steps appear one at a time: the next one after everything before it is done, or the first
+  // of a ladder that has been started (a grade sent for the first time).
+  const before = new Map<string, AchievementStatus>()
+  for (const a of [...every].sort((x, y) => x.def.threshold - y.def.threshold)) {
+    const prev = before.get(a.def.metric)
+    if (a.def.grown && !a.unlockedAt && !(prev ? prev.unlockedAt : a.value > 0)) hiddenSteps.add(a.def.key)
+    before.set(a.def.metric, a)
+  }
+  const achievements = every.filter(a => !hiddenSteps.has(a.def.key))
 
   const equipped = currentEquipped(state.equipLog, state.items, now)
   const equippedItems = Object.values(equipped).filter((x): x is GearItem => !!x)

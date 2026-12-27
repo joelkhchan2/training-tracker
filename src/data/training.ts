@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { bodyWeightSeries, exerciseProgress, gradeMilestones, parseVGrade, recordsBySession, weeklySetsByGroup } from '../domain'
-import type { ClimbRow, ExerciseProgress, GradeMilestone, GroupVolume, SessionRecord, WeightPoint } from '../domain'
+import { bodyWeightSeries, exerciseProgress, gradeMilestones, parseVGrade, recordsBySession, trainingInsights, weeklySetsByGroup } from '../domain'
+import type { ClimbRow, ExerciseProgress, GradeMilestone, GroupVolume, Insight, SessionRecord, WeightPoint } from '../domain'
 import { useToday } from '../lib/useToday'
 import { useGameData, type GameData } from './game'
 import { buildCardioRecords, type CardioRecord } from './cardioRecords'
@@ -9,6 +9,8 @@ import { buildCardioRecords, type CardioRecord } from './cardioRecords'
  *  badges in History and the bests shown after a save, so they can never disagree. */
 export interface Training {
   today: string
+  /** Latest session of any kind. */
+  lastSession: string | null
   exercises: ExerciseProgress[]
   /** Exercise records set in each session, by session id. */
   records: Map<string, SessionRecord[]>
@@ -19,6 +21,8 @@ export interface Training {
   climbs: ClimbRow[]
   grades: GradeMilestone[]
   cardio: CardioRecord[]
+  /** Where things stand, worked out from all of the above. */
+  insights: Insight[]
 }
 
 export function buildTraining(data: Pick<GameData, 'sessions' | 'sets' | 'climbs' | 'cardio' | 'checkins' | 'seededPrs'>, today: string): Training {
@@ -51,14 +55,16 @@ export function buildTraining(data: Pick<GameData, 'sessions' | 'sets' | 'climbs
   }
   grades.sort((a, b) => b.grade - a.grade)
 
-  return {
+  const facts = {
     today, exercises, climbs, gradeRecords,
+    lastSession: data.sessions.reduce<string | null>((m, s) => (s.date <= today && (!m || s.date > m) ? s.date : m), null),
     records: recordsBySession(exercises),
     weeklySets: weeklySetsByGroup(data, today),
     bodyWeights: bodyWeightSeries(data, today),
     grades,
     cardio: buildCardioRecords(data.cardio.filter(c => sessions.has(c.sessionId))),
   }
+  return { ...facts, insights: trainingInsights(facts) }
 }
 
 export function useTraining(userId: string | undefined) {
