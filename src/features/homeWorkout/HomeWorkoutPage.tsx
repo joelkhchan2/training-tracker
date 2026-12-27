@@ -79,9 +79,9 @@ export function HomeWorkoutPage() {
         status: 'completed',
         notes: notes.trim() || null,
       }
-      await saveWorkout.mutateAsync({ clientId: ensureStarted(), session, sets, adhoc: true })
+      const { sessionId } = await saveWorkout.mutateAsync({ clientId: ensureStarted(), session, sets, adhoc: true })
       resetDraft()
-      setSaved({ before: gameBefore, savedAt: Date.now() })
+      setSaved({ before: gameBefore, savedAt: Date.now(), sessionId })
     } catch (err) {
       setError((err as Error).message || 'Could not save. Please try again.')
     } finally {

@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { useGame } from '../../data/game'
+import { useTraining } from '../../data/training'
 import { heroLook, sessionReward, type SessionReward } from '../../domain/game'
 import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
+import { NewBests } from '../progress/NewBest'
 import { Burst } from './Effects'
 import { ProgressBar } from './GameBits'
 import { markCelebratedLevel } from './heroSeen'
@@ -17,17 +19,19 @@ import type { SavedMark } from './useGameBefore'
 
 const GIVE_UP_MS = 8000
 
-/** What the session just saved earned: XP, level, chests, energy, stats and the week's goal. The
+/** What the session just saved earned: new bests first, then XP, level, chests, energy, stats and the week's goal. The
  *  save itself is already done, so leaving early loses nothing. */
 export function SessionRewards({ saved, doneTo }: { saved: SavedMark; doneTo: string }) {
   const nav = useNavigate()
   const { user } = useAuth()
   const { snapshot, data, dataUpdatedAt, isFetching } = useGame(user?.id)
+  const { training } = useTraining(user?.id)
   const [gaveUp, setGaveUp] = useState(false)
   useEffect(() => { const t = setTimeout(() => setGaveUp(true), GIVE_UP_MS); return () => clearTimeout(t) }, [])
 
   const after = snapshot && !isFetching && dataUpdatedAt >= saved.savedAt ? snapshot : null
   const reward = useMemo(() => (saved.before && after ? sessionReward(saved.before, after) : null), [saved.before, after])
+  const bests = after && saved.sessionId ? training?.records.get(saved.sessionId) ?? [] : []
   const waiting = !!saved.before && !after && !gaveUp
   const playable = !!after && !data?.gameTablesMissing
   const chests = playable ? after.unopenedChests.length : 0
@@ -36,6 +40,7 @@ export function SessionRewards({ saved, doneTo }: { saved: SavedMark; doneTo: st
   return (
     <div className="space-y-4">
       {waiting ? <p className="py-6 text-center text-sm text-muted">Adding up your rewards…</p> : null}
+      <NewBests records={bests} />
       {reward && after ? <RewardDetails reward={reward} gameStart={after.gameStart} /> : null}
       <div className="space-y-2">
         {chests > 0 ? <Button fullWidth onClick={() => nav('/hero?tab=bag')}>Open {chests === 1 ? 'your chest' : `${chests} chests`}</Button> : null}

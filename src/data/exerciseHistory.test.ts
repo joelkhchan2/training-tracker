@@ -91,6 +91,19 @@ describe('applyAutofill (per-set: weight, reps, duration; fills empties only)', 
   })
 })
 
+describe('applyAutofill with the same exercise twice in a day', () => {
+  const plan = [
+    { exerciseName: 'Bench Press', sets: [{ weight: 120, reps: 5 }, { weight: 140, reps: 3 }, { weight: 155, reps: 1 }] },
+    { exerciseName: 'Bench Press', sets: [{ reps: 10 }, { reps: 10 }, { reps: 10 }] },
+  ]
+  const done = (weights: number[]) => ({ 'Bench Press': weights.map((weight) => ({ weight, reps: 10, durationSeconds: null })) })
+  it.each([[[115, 135, 155, 110, 110, 110]], [[120, 140, 160, 160, 110, 110, 110]]])('fills the back-off sets from the back-off sets: %j', (weights) => {
+    const [top, backOff] = applyAutofill(plan, done(weights))
+    expect(top.sets.map((s) => s.weight)).toEqual([120, 140, 155])
+    expect(backOff.sets.map((s) => s.weight)).toEqual([110, 110, 110])
+  })
+})
+
 describe('buildTodayExerciseIdMap', () => {
   it("maps today's program-day exercise names to ids (not other days)", () => {
     const bundle = {

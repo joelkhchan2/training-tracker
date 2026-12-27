@@ -11,14 +11,12 @@ import { useActiveWorkout } from '../../data/queries'
 import type { ActiveWorkoutBundle } from '../../data/queries'
 import type { ProgramExerciseRow } from '../../data/types'
 import { useSaveWorkout } from '../../data/mutations'
-import { usePersonalRecords } from '../../data/personalRecords'
-import type { StrengthRecord } from '../../data/personalRecords'
 import { useSwapProgramExercise } from '../../data/saveProgram'
 import type { ProgressionExerciseInput, SaveWorkoutResult, TrainingMaxUpdate, WorkoutSessionInput, WorkoutSetInput } from '../../data/mutations'
 import { resolveExercisesByName } from '../../data/resolveDraftExercises'
 import { buildTodayExerciseIdMap, fetchLastSetsByExercise } from '../../data/exerciseHistory'
-import { detectStrengthPRs, sessionTonnage, shapeSetForSave, localDateString } from '../../domain'
-import type { Cursor, LoggedSet, PersonalRecord } from '../../domain'
+import { sessionTonnage, shapeSetForSave, localDateString } from '../../domain'
+import type { Cursor, LoggedSet } from '../../domain'
 import type { PickedExercise } from '../programs/ExercisePicker'
 import { ExerciseCard } from './ExerciseCard'
 import { ExercisePickerSheet } from './ExercisePickerSheet'
@@ -65,13 +63,6 @@ function findTodayProgramExercise(bundle: ActiveWorkoutBundle, exerciseName: str
     if (name === exerciseName) return pe
   }
   return null
-}
-
-/** Maps the reconciled records (stored rows + every logged set) to the shape `detectStrengthPRs`
- *  expects. The stored personal_records rows alone are not enough: nothing writes strength PRs to
- *  them after a save, so comparing with those announced the same "PR" again every session. */
-function mapExistingPRs(records: StrengthRecord[]): PersonalRecord[] {
-  return records.flatMap((r) => (r.bestE1rm > 0 ? [{ exerciseName: r.exerciseName, prType: 'e1rm' as const, value: r.bestE1rm }] : []))
 }
 
 /** Builds `useSaveWorkout`'s `progressionExercises` input: every linear-scheme exercise on
@@ -182,7 +173,6 @@ export function WorkoutPage() {
   const sessionProgramId = useSessionStore((s) => s.programId)
   const sessionCursor = useSessionStore((s) => s.cursor)
   const lastActivityAt = useSessionStore((s) => s.lastActivityAt)
-  const { data: records } = usePersonalRecords(user?.id)
   const startRest = useRestTimer((s) => s.start)
   const restTimerDefaultSeconds = usePrefs((s) => s.restTimerDefaultSeconds)
 
@@ -299,10 +289,10 @@ export function WorkoutPage() {
             prescription_index: set.prescriptionIndex ?? null,
           }
           sets.push(row)
-          if (set.isWarmup) return // saved to p_sets, but excluded from tonnage/PR + progression
-          // loggedSets feeds sessionTonnage/detectStrengthPRs — only weighted/bodyweight
+          if (set.isWarmup) return // saved to p_sets, but excluded from tonnage + progression
+          // loggedSets feeds sessionTonnage — only weighted/bodyweight
           // rows have a real reps count; a timed/weighted_time set is excluded, not
-          // zeroed, so a hold never fabricates "0 volume" or corrupts a PR comparison.
+          // zeroed, so a hold never fabricates "0 volume".
           if (exercise.inputType === 'weighted' || exercise.inputType === 'bodyweight') {
             loggedSets.push({ exerciseName: exercise.exerciseName, weight: shaped.weight ?? 0, reps: shaped.reps ?? 0 })
           }
@@ -316,10 +306,6 @@ export function WorkoutPage() {
 
       const tonnage = sessionTonnage(loggedSets)
       const exerciseCount = new Set(loggedSets.map((s) => s.exerciseName)).size
-      // Without the history there is nothing honest to compare with, so claim no PRs. A first-ever log is a
-      // baseline, not a record, and session volume is not a strength PR.
-      const prs = records ? detectStrengthPRs(loggedSets, mapExistingPRs(records.strength)).filter((p) => p.prType === 'e1rm' && p.oldValue != null) : []
-
       const plan = planFinish(exercises, startedAt, lastActivityAt ?? null, new Date())
       const timerFields = startedAt
         ? { duration_minutes: plan.durationMinutes, start_time: startedAt, end_time: plan.endTime }
@@ -370,8 +356,8 @@ export function WorkoutPage() {
       const progressionOutcomes = bundle && cursor ? buildProgressionOutcomeDisplays(bundle, cursor.dayIndex, result.progressionOutcomes) : []
       const trainingMaxBumps = bundle ? buildTrainingMaxBumpDisplays(bundle, result.trainingMaxUpdates) : []
       setSummary({
-        sheet: { tonnage, setCount: loggedSets.length, exerciseCount, prs, progressionOutcomes, trainingMaxBumps, droppedExerciseNames },
-        saved: { before: gameBefore, savedAt: Date.now() },
+        sheet: { tonnage, setCount: loggedSets.length, exerciseCount, progressionOutcomes, trainingMaxBumps, droppedExerciseNames },
+        saved: { before: gameBefore, savedAt: Date.now(), sessionId: result.sessionId },
       })
     } catch (err) {
       setErrorMsg((err as Error).message || 'Could not save your workout. Please try again.')

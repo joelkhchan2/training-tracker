@@ -37,6 +37,7 @@ vi.mock('../../lib/useAuth', () => ({
 vi.mock('../../data/queries', () => ({ useActiveWorkout }))
 
 // The hero card has its own tests and data hook; keep Home's tests about Home.
+vi.mock('../progress/ClimbingBrief', () => ({ ClimbingBrief: () => null }))
 vi.mock('../game/HeroHomeCard', () => ({ HeroHomeCard: () => null }))
 
 // Real `applyAutofill`/`buildTodayExerciseIdMap` (pure) — only the network call is mocked.
@@ -162,7 +163,7 @@ describe('HomePage', () => {
 
     await waitFor(() => expect(spy).toHaveBeenCalled())
 
-    expect(fetchLastSetsByExercise).toHaveBeenCalledWith(['ex-pullups'], 'user-1')
+    expect(fetchLastSetsByExercise).toHaveBeenCalledWith(['ex-pullups'], 'user-1', expect.any(String))
 
     const [startedPrescription] = spy.mock.calls[0]
     const pullUps = startedPrescription.find((ex) => ex.exerciseName === 'Pull-ups')

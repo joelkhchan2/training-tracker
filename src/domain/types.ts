@@ -77,15 +77,10 @@ export interface Program {
 export interface Cursor { dayIndex: number; week: number; cycle: number }
 
 export interface PrescribedSet { weight?: number; reps?: number; durationSeconds?: number; isFsl?: boolean; isAmrap?: boolean; targetReps?: number; rir?: number }
-export interface PrescribedExercise { exerciseName: string; tmKey?: string; sets: PrescribedSet[]; note?: string }
+export interface PrescribedExercise { exerciseName: string; tmKey?: string; sets: PrescribedSet[]; note?: string; /** The program's own reps and sets where it leaves the weight open, kept when last session's numbers are filled in. */ open?: OpenSlot }
+export interface OpenSlot { reps: number | null; sets: number }
 
 // ----- Logging / analytics inputs -----
 export interface LoggedSet { exerciseName: string; weight: number; reps: number }
 /** One climbing row: grade (0-8) -> send count. */
 export type ClimbingSends = Record<number, number>
-
-export type PrType = 'e1rm' | 'volume' | 'max_v_grade'
-export interface PersonalRecord { exerciseName: string; prType: PrType; value: number }
-export interface DetectedPR {
-  exerciseName: string; prType: PrType; oldValue: number | null; newValue: number
-}

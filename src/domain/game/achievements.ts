@@ -23,6 +23,8 @@ export interface AchievementDef {
    *  date, so adding content never rewrites past rewards (e.g. a freeze that would retroactively
    *  have saved an old streak). */
   since?: string
+  /** Generated past the last authored step, so a ladder never ends. Listed only once it is next. */
+  grown?: boolean
 }
 
 export interface AchievementReward { xp: number; gp: number; rerollTokens: number; enchantScrolls: number; streakFreezes: number; chestFloor: Rarity | null }
@@ -36,6 +38,7 @@ export function achievementReward(def: AchievementDef, rules: Ruleset): Achievem
 
 type Tier = [threshold: number, rarity: Rarity, name?: string]
 const defs: AchievementDef[] = []
+const families = new Map<string, { last: AchievementDef; count: number; name: (x: { t: number; i: number }) => string; desc: (t: number) => string }>()
 
 function family(
   category: AchievementCategory, metric: string, tiers: Tier[],
@@ -44,9 +47,18 @@ function family(
   tiers.forEach(([threshold, rarity, custom], i) => {
     defs.push({ key: `${metric}:${threshold}`, name: custom ?? name({ t: threshold, i }), desc: desc(threshold), category, rarity, metric, threshold, ...extra })
   })
+  families.set(metric, { last: defs[defs.length - 1], count: tiers.length, name, desc })
 }
 
-const roman = (i: number) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][i] ?? String(i + 1)
+/** Local release date of the additions of December 2026 (see `since`). */
+const DEC_2026 = { since: '2026-12-28' }
+
+/** Roman numeral of i + 1. */
+export function roman(i: number): string {
+  let n = i + 1, out = ''
+  for (const [v, s] of [[50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as const) while (n >= v) { out += s; n -= v }
+  return out
+}
 const fmt = (n: number) => n >= 1_000_000 ? `${n / 1_000_000}M` : n >= 10_000 ? `${n / 1000}k` : n.toLocaleString('en-US')
 
 // ---------------- Consistency
@@ -87,6 +99,17 @@ for (const [lift, label] of [['squat', 'Squat'], ['bench', 'Bench'], ['deadlift'
 family('Strength', 'pullup.addedMax', [[25, 'uncommon'], [45, 'rare', 'Plate on the Belt'], [70, 'epic'], [90, 'epic', 'Two Plates Hanging'], [135, 'legendary']],
   ({ t }) => `Weighted Pull-up +${t}`, t => `Do a pull-up with +${t} lb added.`)
 
+family('Strength', 'total.big3', [[500, 'common'], [750, 'uncommon'], [1000, 'rare', 'Thousand Pound Club'], [1250, 'epic'], [1500, 'legendary']],
+  ({ t }) => `Big Three ${fmt(t)}`, t => `Reach ${fmt(t)} lb on squat, bench and deadlift added together (estimated 1RMs).`, DEC_2026)
+family('Strength', 'session.tonnage', [[5000, 'common'], [10000, 'uncommon'], [20000, 'rare'], [40000, 'epic']],
+  ({ t }) => `${fmt(t)} lb Day`, t => `Move ${fmt(t)} lb in one session (weight x reps).`, DEC_2026)
+for (const [group, title] of [['Chest', 'Chest Builder'], ['Back', 'Back Builder'], ['Shoulders', 'Boulder Shoulders'], ['Arms', 'Arm Farm'], ['Legs', 'Never Skips Leg Day'], ['Core', 'Core of Steel']] as const) {
+  family('Strength', `sets.group.${group}`, [[50, 'common'], [250, 'uncommon'], [1000, 'rare'], [2500, 'epic']],
+    ({ i }) => `${title} ${roman(i)}`, t => `Complete ${fmt(t)} working sets for ${group.toLowerCase()}.`, DEC_2026)
+}
+family('Strength', 'weeks.fullBody', [[1, 'common', 'Nothing Left Out'], [10, 'uncommon'], [26, 'rare'], [52, 'epic']],
+  ({ i }) => `Balanced ${roman(i)}`, t => `Train chest, back, shoulders, legs and core in the same week${t === 1 ? '' : `, ${t} times`}.`, DEC_2026)
+
 family('Consistency', 'comebacks', [[1, 'common', 'Welcome Back'], [5, 'uncommon', 'Never Out for Long']], () => '', t => `Return to training after a week or more away${t === 1 ? '' : `, ${t} times`}.`)
 family('Consistency', 'streak.repairs', [[1, 'uncommon', 'Comeback Kid'], [5, 'rare', 'Unbreakable']], () => '', t => `Repair a broken weekly streak${t === 1 ? '' : ` ${t} times`}.`)
 family('Consistency', 'monthly.completed', [[1, 'uncommon', 'Month Conquered'], [6, 'rare', 'Half a Year of Months'], [12, 'epic', 'Twelve for Twelve']], () => '', t => `Complete the monthly session challenge ${t} time${t === 1 ? '' : 's'}.`)
@@ -98,6 +121,9 @@ family('Bodyweight', 'set.maxReps.pushups', [[10, 'common'], [25, 'uncommon'], [
 family('Bodyweight', 'set.maxReps.pullups', [[1, 'common', 'First Pull-up'], [5, 'common'], [10, 'uncommon'], [15, 'rare'], [20, 'epic'], [30, 'legendary']], ({ t }) => `${t} Pull-ups`, t => `${t} pull-up${t === 1 ? '' : 's'} in one set.`)
 family('Bodyweight', 'set.maxReps.chinups', [[5, 'common'], [10, 'uncommon'], [15, 'rare'], [20, 'epic'], [30, 'legendary']], ({ t }) => `${t} Chin-ups`, t => `${t} chin-ups in one set.`)
 family('Bodyweight', 'set.maxReps.dips', [[10, 'common'], [20, 'uncommon'], [30, 'rare'], [50, 'epic']], ({ t }) => `${t} Dips`, t => `${t} dips in one set.`)
+family('Bodyweight', 'dips.addedMax', [[25, 'uncommon'], [45, 'rare'], [90, 'epic']], ({ t }) => `Weighted Dip +${t}`, t => `Do a dip with +${t} lb added.`, DEC_2026)
+family('Bodyweight', 'set.maxReps.legraises', [[10, 'common'], [15, 'uncommon'], [20, 'rare'], [30, 'epic']], ({ t }) => `${t} Leg Raises`, t => `${t} hanging leg or knee raises in one set.`, DEC_2026)
+family('Bodyweight', 'set.maxReps.toestobar', [[1, 'common', 'Toes, Meet Bar'], [5, 'uncommon'], [10, 'rare'], [20, 'epic']], ({ t }) => `${t} Toes to Bar`, t => `${t} toes-to-bar in one set.`, DEC_2026)
 for (const k of ['pushups', 'pullups', 'chinups', 'dips'] as const) {
   const tiers: Tier[] = k === 'pushups'
     ? [[100, 'common'], [1000, 'uncommon'], [5000, 'rare'], [10000, 'epic'], [50000, 'legendary']]
@@ -113,16 +139,34 @@ const HOLDS: [string, string, Tier[]][] = [
   ['lsit', 'L-sit', [[10, 'common'], [30, 'uncommon'], [60, 'rare']]],
   ['handstand', 'Handstand', [[10, 'uncommon'], [30, 'rare'], [60, 'epic']]],
 ]
-for (const [k, label, tiers] of HOLDS) family('Holds', `hold.max.${k}`, tiers, ({ t }) => `${label} ${t >= 60 ? `${t / 60} min` : `${t}s`}`, t => `Hold a ${label.toLowerCase()} for ${t} seconds.`)
+for (const [k, label, tiers] of HOLDS) family('Holds', `hold.max.${k}`, tiers, ({ t }) => `${label} ${t >= 60 ? `${t / 60} min` : `${t}s`}`, t => k === 'frontlever' ? `Hold a front lever, or a progression towards it, for ${t} seconds.` : `Hold ${k === 'lsit' ? 'an L-sit' : `a ${label.toLowerCase()}`} for ${t} seconds.`)
+
+family('Holds', 'hang.addedMax', [[10, 'common'], [25, 'uncommon'], [45, 'rare'], [70, 'epic'], [100, 'legendary']],
+  ({ t }) => `Iron Fingers +${t}`, t => `Hang for at least 5 seconds with +${t} lb added (max hangs, hangboard, dead hangs).`, DEC_2026)
 
 // ---------------- Climbing
+const GRADES = 18 // V0 to V17, the hardest boulder climbed so far
 const GRADE_RARITY: Rarity[] = ['common', 'common', 'common', 'uncommon', 'uncommon', 'rare', 'rare', 'epic', 'epic', 'epic', 'legendary', 'legendary', 'legendary']
 family('Climbing', 'climb.maxGradePlus1', GRADE_RARITY.map((r, g) => [g + 1, r] as Tier), ({ t }) => `Send V${t - 1}`, t => `Send a V${t - 1} boulder.`)
+for (let g = GRADE_RARITY.length; g < GRADES; g++) family('Climbing', 'climb.maxGradePlus1', [[g + 1, 'legendary']], ({ t }) => `Send V${t - 1}`, t => `Send a V${t - 1} boulder.`, { ...DEC_2026, grown: true })
 family('Climbing', 'climb.sends', [[10, 'common'], [50, 'uncommon'], [100, 'uncommon'], [250, 'rare'], [500, 'epic'], [1000, 'legendary']], ({ i }) => `Sender ${roman(i)}`, t => `${fmt(t)} total sends.`)
 family('Climbing', 'climb.attempts', [[100, 'common'], [500, 'uncommon'], [1000, 'rare'], [5000, 'epic']], ({ i }) => `Try Hard ${roman(i)}`, t => `${fmt(t)} total attempts.`)
-family('Climbing', 'climb.newSends', [[25, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `Onsight Explorer ${roman(i)}`, t => `${t} sends on new problems (repeats excluded).`)
+family('Climbing', 'climb.newSends', [[25, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `New Ground ${roman(i)}`, t => `${t} sends on new problems (repeats excluded).`)
 family('Climbing', 'climb.sessionSends', [[10, 'uncommon'], [20, 'rare'], [30, 'epic']], ({ t }) => `${t}-Send Session`, t => `${t} sends in a single session.`)
 family('Climbing', 'climb.hardAttempts', [[50, 'uncommon'], [200, 'rare'], [500, 'epic']], ({ i }) => `Projector ${roman(i)}`, t => `${t} attempts at or above your max grade at the time.`)
+
+family('Climbing', 'climb.flashes', [[5, 'common'], [25, 'uncommon'], [100, 'rare'], [250, 'epic']],
+  ({ i }) => `Flash ${roman(i)}`, t => `Flash ${t} new problems. Counts the first-try sends your logged tries prove.`, DEC_2026)
+family('Climbing', 'climb.maxFlashPlus1', [[3, 'common'], [4, 'uncommon'], [5, 'uncommon'], [6, 'rare'], [7, 'epic'], [8, 'epic'], [9, 'legendary']],
+  ({ t }) => `Flash V${t - 1}`, t => `Send a new V${t - 1} on the first try.`, DEC_2026)
+for (let g = 9; g < GRADES; g++) family('Climbing', 'climb.maxFlashPlus1', [[g + 1, 'legendary']], ({ t }) => `Flash V${t - 1}`, t => `Send a new V${t - 1} on the first try.`, { ...DEC_2026, grown: true })
+for (const [g, tiers] of [
+  [4, [[25, 'common'], [100, 'uncommon'], [250, 'rare']]], [5, [[10, 'common'], [50, 'uncommon'], [150, 'rare']]],
+  [6, [[5, 'uncommon'], [25, 'rare'], [100, 'epic']]], [7, [[5, 'rare'], [25, 'epic'], [100, 'legendary']]], [8, [[5, 'epic'], [25, 'legendary']]],
+] as [number, Tier[]][]) {
+  family('Climbing', `climb.sendsFrom.${g}`, tiers, ({ i }) => `V${g} Regular ${roman(i)}`, t => `Send ${t} new problems at V${g} or harder.`, DEC_2026)
+}
+for (let g = 9; g < GRADES; g++) family('Climbing', `climb.sendsFrom.${g}`, [[5, 'epic'], [25, 'legendary']], ({ i }) => `V${g} Regular ${roman(i)}`, t => `Send ${t} new problems at V${g} or harder.`, { ...DEC_2026, grown: true })
 
 // ---------------- Cardio (general + per sport)
 family('Cardio', 'cardio.minutes', [[60, 'common'], [600, 'uncommon'], [3000, 'rare'], [10000, 'epic'], [30000, 'legendary']], ({ i }) => `Endurance ${roman(i)}`, t => `${fmt(t)} total cardio minutes.`)
@@ -180,6 +224,32 @@ const SECRETS: [string, string, string, Rarity][] = [
   ['special.friday13', 'Unlucky? Never', 'Train on a Friday the 13th.', 'rare'],
 ]
 for (const [metric, name, desc, rarity] of SECRETS) defs.push({ key: `${metric}:1`, name, desc, category: 'Secret', rarity, metric, threshold: 1, hidden: true })
+
+// ---------------- Steps past the last authored one
+/** Totals keep growing on the 1, 2.5, 5, 10 scale; the rest climb by a fixed amount. */
+const NICE = [1, 2.5, 5]
+function nextNice(n: number): number {
+  for (let mag = 10 ** Math.floor(Math.log10(n)); ; mag *= 10) for (const m of NICE) if (m * mag > n * 1.2 && Number.isInteger(m * mag)) return m * mag
+}
+const GROW_STEPS = 12
+const LINEAR: Record<string, number> = {
+  'weekly.streak': 52, 'monthly.completed': 12, 'steps.streak10k': 100, 'quests.dailyClearStreak': 365, level: 25, 'arena.maxStage': 100, 'arena.bosses': 10,
+  'lift.max.bench': 45, 'lift.max.squat': 90, 'lift.max.deadlift': 90, 'lift.max.ohp': 45, 'pullup.addedMax': 45, 'dips.addedMax': 45, 'hang.addedMax': 25, 'total.big3': 250,
+  'set.maxReps.pushups': 25, 'set.maxReps.pullups': 5, 'set.maxReps.chinups': 5, 'set.maxReps.dips': 10, 'set.maxReps.legraises': 10, 'set.maxReps.toestobar': 5,
+  'hold.max.plank': 300, 'hold.max.deadhang': 60, 'hold.max.frontlever': 10, 'hold.max.lsit': 30, 'hold.max.handstand': 60, 'climb.sessionSends': 10,
+  'run.longestKm': 10, 'row.longestKm': 10, 'bike.longestKm': 50, 'swim.longestKm': 2, 'hike.longestKm': 10, 'session.tonnage': 20000,
+}
+/** Ladders with a natural end: levels, grades, one-offs. */
+const ENDS = /^(tier\.|special\.|climb\.max|cardio\.classes|session\.maxSets|loot\.epic|loot\.critFail|items\.fullSet)/
+for (const [metric, f] of families) {
+  if (ENDS.test(metric)) continue
+  let t = f.last.threshold
+  for (let k = 0; k < GROW_STEPS; k++) {
+    t = LINEAR[metric] ? Number((t + LINEAR[metric]).toFixed(4)) : nextNice(t)
+    const i = f.count + k
+    defs.push({ ...f.last, key: `${metric}:${t}`, name: f.name({ t, i }) || `${f.last.name} ${roman(k + 1)}`, desc: f.desc(t), threshold: t, ...DEC_2026, grown: true })
+  }
+}
 
 export const ACHIEVEMENTS: readonly AchievementDef[] = defs
 

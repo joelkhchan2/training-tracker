@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { DetectedPR, LinearProgressionAction, PrType } from '../../domain'
+import type { LinearProgressionAction } from '../../domain'
 import { formatWeight, round1, toDisplayWeight, type WeightUnit } from '../../domain'
 import { Button } from '../../components/ui/Button'
 import { usePrefs } from '../settings/usePrefs'
@@ -31,7 +31,6 @@ export interface SummarySheetProps {
   tonnage: number
   setCount: number
   exerciseCount: number
-  prs: DetectedPR[]
   progressionOutcomes?: ProgressionOutcomeDisplay[]
   trainingMaxBumps?: TrainingMaxBumpDisplay[]
   /** Names of exercises whose sets could NOT be resolved to a catalog exercise and were dropped
@@ -42,22 +41,6 @@ export interface SummarySheetProps {
   /** What the session earned in the game, with its own buttons; replaces the plain Done button. */
   rewards?: ReactNode
   onClose: () => void
-}
-
-const PR_LABELS: Record<PrType, string> = {
-  e1rm: 'e1RM',
-  volume: 'volume',
-  max_v_grade: 'max V-grade',
-}
-
-/** e.g. "New record: Squat e1RM 265 (was 250)", or without the "(was …)" clause
- *  when there was no prior record for that exercise/type. */
-function formatPr(pr: DetectedPR, unit: WeightUnit): string {
-  const label = PR_LABELS[pr.prType]
-  // e1rm/volume are weights; max_v_grade is a climbing grade and must NOT be converted.
-  const fmt = (v: number) => (pr.prType === 'max_v_grade' ? `${v}` : formatWeight(v, unit))
-  const was = pr.oldValue != null ? ` (was ${fmt(pr.oldValue)})` : ''
-  return `New record: ${pr.exerciseName} ${label} ${fmt(pr.newValue)}${was}`
 }
 
 /** e.g. "Squat 100 → 105 (+5)" for an increase, "Bench Press held (2/3 fails)" for a hold
@@ -78,14 +61,13 @@ function formatProgressionOutcome(outcome: ProgressionOutcomeDisplay, unit: Weig
   return `${exerciseName} held${failsPart}`
 }
 
-/** Post-save confirmation: total tonnage, set/exercise counts, any newly detected PRs, and
- *  each linear-progression lift's outcome for next time. Sits above the page as a bottom
+/** Post-save confirmation: total tonnage, set/exercise counts, each linear-progression
+ *  lift's outcome for next time, then the session's new bests and game rewards. Sits above the page as a bottom
  *  sheet on mobile, a centered dialog on larger screens. Closing resets the session. */
 export function SummarySheet({
   tonnage,
   setCount,
   exerciseCount,
-  prs,
   progressionOutcomes = [],
   trainingMaxBumps = [],
   droppedExerciseNames = [],
@@ -137,16 +119,6 @@ export function SummarySheet({
             <div className="text-xs text-muted">exercises</div>
           </div>
         </div>
-
-        {prs.length > 0 ? (
-          <ul className="space-y-1">
-            {prs.map((pr, i) => (
-              <li key={`${pr.exerciseName}-${pr.prType}-${i}`} className="text-sm font-medium text-text">
-                {formatPr(pr, unit)}
-              </li>
-            ))}
-          </ul>
-        ) : null}
 
         {shownOutcomes.length > 0 ? (
           <ul className="space-y-1">

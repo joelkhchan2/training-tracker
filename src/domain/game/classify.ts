@@ -42,6 +42,19 @@ export function holdKey(name: string): HoldKey | null {
   return null
 }
 
+/** Hanging leg raises (straight or bent) and toes-to-bar, judged by reps in a set. */
+export function hangingCoreKey(name: string): 'legraises' | 'toestobar' | null {
+  const n = norm(name)
+  if (/toes?[- ]to[- ]?bars?/.test(n)) return 'toestobar'
+  if (/hanging .*(leg|knee) raises?/.test(n)) return 'legraises'
+  return null
+}
+
+/** A finger or bar hang with load on the harness ("Max Hang 20mm"), not a hanging leg raise. */
+export function isLoadedHang(name: string): boolean {
+  return /hangboard|fingerboard|\bhangs?\b/.test(norm(name))
+}
+
 export function cardioClass(activity: string): CardioClass {
   const n = norm(activity)
   if (/swim/.test(n)) return 'swim'

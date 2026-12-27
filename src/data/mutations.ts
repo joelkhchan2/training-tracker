@@ -307,7 +307,6 @@ export function useSaveWorkout() {
       queryClient.invalidateQueries({ queryKey: ['activeWorkout'] })
       queryClient.invalidateQueries({ queryKey: ['sessionHistory'] })
       queryClient.invalidateQueries({ queryKey: ['exerciseHistory'] })
-      queryClient.invalidateQueries({ queryKey: ['personalRecords'] })
       queryClient.invalidateQueries({ queryKey: ['game'] })
     },
   })

@@ -1,278 +1,132 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { ProgressPage } from './ProgressPage'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { localDateString } from '../../domain'
 import { usePrefs } from '../settings/usePrefs'
+import { ExercisePage } from './ExercisePage'
+import { ProgressPage } from './ProgressPage'
 
-const { usePersonalRecords } = vi.hoisted(() => ({ usePersonalRecords: vi.fn() }))
-const { nav } = vi.hoisted(() => ({ nav: vi.fn() }))
+const { useGameData } = vi.hoisted(() => ({ useGameData: vi.fn() }))
+vi.mock('../../data/game', () => ({ useGameData }))
+vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 
-vi.mock('../../data/personalRecords', async () => {
-  const actual = await vi.importActual<typeof import('../../data/personalRecords')>('../../data/personalRecords')
-  return { ...actual, usePersonalRecords }
-})
+const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return localDateString(d) }
+const session = (id: string, days: number, discipline: string) => ({ id, date: ago(days), at: `${ago(days)}T10:00:00.000Z`, discipline, sessionType: null, bodyWeight: 150, durationMinutes: null })
+const set = (sessionId: string, exerciseName: string, weight: number | null, reps: number | null, durationSeconds: number | null = null) => ({ sessionId, exerciseName, weight, reps, durationSeconds, isWarmup: false })
+const DATA = {
+  sessions: [session('old', 80, 'strength'), session('new', 5, 'strength'), session('c1', 70, 'climbing'), session('c2', 3, 'climbing'), session('r', 2, 'cardio')],
+  sets: [set('old', 'Squat', 240, 1), set('new', 'Squat', 260, 1), set('old', 'Toe to Bars', null, 8), set('new', 'Toe to Bars', null, 10), set('new', 'Front Lever Progression', null, null, 18), set('old', 'Bench Press', 100, 5)],
+  climbs: [{ sessionId: 'c1', grade: 'V4', count: 3, attempts: 5, repeatCount: 0, repeatAttempts: 0 }, { sessionId: 'c2', grade: 'V5', count: 1, attempts: 4, repeatCount: 0, repeatAttempts: 0 }, { sessionId: 'c2', grade: 'V6', count: 0, attempts: 7, repeatCount: 0, repeatAttempts: 0 }],
+  cardio: [{ sessionId: 'r', activity: 'Run', durationMinutes: 20, distanceKm: 5 }],
+  checkins: [], seededPrs: [],
+}
 
-// Reads the game's history query; the maths is covered by climbingProgress.test.ts.
-vi.mock('./ClimbingProgressCard', () => ({ ClimbingProgressCard: () => null }))
-vi.mock('react-router-dom', () => ({ useNavigate: () => nav }))
+function show(path = '/progress') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/progress" element={<ProgressPage />} />
+        <Route path="/progress/exercise/:key" element={<ExercisePage />} />
+        <Route path="/progress/calculator" element={<p>calculator page</p>} />
+        <Route path="/history/:id" element={<p>session page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
 
-vi.mock('../../lib/useAuth', () => ({
-  useAuth: () => ({
-    session: null,
-    user: { id: 'user-1' },
-    loading: false,
-    signInWithGoogle: vi.fn(),
-    signOut: vi.fn(),
-  }),
-}))
-
-beforeEach(() => {
-  usePersonalRecords.mockReset()
-  nav.mockReset()
-})
+beforeEach(() => { localStorage.clear(); useGameData.mockReturnValue({ data: DATA, isLoading: false, isError: false }) })
+afterEach(() => usePrefs.setState({ weightUnit: 'lb' }))
 
 describe('ProgressPage', () => {
-  it('renders Loading… while the query is loading', () => {
-    usePersonalRecords.mockReturnValue({ data: undefined, isLoading: true })
-    render(<ProgressPage />)
+  it('shows loading, then an error with a retry', () => {
+    useGameData.mockReturnValue({ data: undefined, isLoading: true, isError: false })
+    const { unmount } = show()
     expect(screen.getByText('Loading…')).toBeInTheDocument()
+    unmount()
+    const refetch = vi.fn()
+    useGameData.mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch })
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalled()
   })
 
-  it('renders the empty-state message when there are no records (including no cardio)', () => {
-    usePersonalRecords.mockReturnValue({
-      data: { strength: [], climbingMaxGrade: null, cardio: [] },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText('Log some workouts to see your records here.')).toBeInTheDocument()
+  it('shows each main lift now, its change, its level and its best', () => {
+    show()
+    const squat = screen.getByRole('button', { name: /^Squat/ })
+    expect(squat).toHaveTextContent('269 lb est. 1-rep max')
+    expect(squat).toHaveTextContent('Intermediate')
+    expect(squat).toHaveTextContent('31 lb to Advanced') // 300 at 150 lb body weight
+    expect(squat).toHaveTextContent('Up 21 lb on the 8 weeks before · At your all-time best')
+    expect(screen.getByRole('button', { name: /^Bench Press/ })).toHaveTextContent('Not trained in the last 8 weeks')
   })
 
-  it('does not show the empty state when only cardio records exist', () => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [],
-        climbingMaxGrade: null,
-        cardio: [{ activity: 'Run', bestDistanceKm: 5, bestDurationMinutes: 30, bestPaceDurationMinutes: null, bestPaceDistanceKm: null }],
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.queryByText('Log some workouts to see your records here.')).not.toBeInTheDocument()
-    expect(screen.getByText('Run')).toBeInTheDocument()
-  })
-
-  it('renders a CardioRecordCard with the full detail line and omits unset segments', () => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [],
-        climbingMaxGrade: null,
-        cardio: [
-          { activity: 'Run', bestDistanceKm: 10, bestDurationMinutes: 60, bestPaceDurationMinutes: 20, bestPaceDistanceKm: 5 },
-          { activity: 'Row', bestDistanceKm: 0, bestDurationMinutes: 45, bestPaceDurationMinutes: null, bestPaceDistanceKm: null },
-        ],
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText('Cardio')).toBeInTheDocument()
-    expect(screen.getByText('Run')).toBeInTheDocument()
-    expect(screen.getByText((_, el) => el?.textContent === '10 km  ·  4:00 /km  ·  60 min')).toBeInTheDocument()
-    expect(screen.getByText('Row')).toBeInTheDocument()
-    expect(screen.getByText((_, el) => el?.textContent === '45 min')).toBeInTheDocument()
-  })
-
-  it('renders a strength record and the climbing max grade', () => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [
-          {
-            exerciseId: 'ex-1',
-            exerciseName: 'Back Squat',
-            bestE1rm: 150,
-            bestE1rmWeight: 130,
-            bestE1rmReps: 5,
-            bestVolume: 2600,
-          },
-        ],
-        climbingMaxGrade: 6,
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText('Back Squat')).toBeInTheDocument()
-    expect(screen.getByText((_, el) => el?.textContent === 'e1RM 150 · 130×5  ·  vol 2600')).toBeInTheDocument()
-    expect(screen.getByText((_, el) => el?.textContent === 'max V6')).toBeInTheDocument()
-  })
-
-  it('renders a timed "hold" PR segment', () => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [
-          {
-            exerciseId: 'ex-2',
-            exerciseName: 'Front Lever Progression',
-            bestE1rm: 0,
-            bestE1rmWeight: null,
-            bestE1rmReps: null,
-            bestVolume: 0,
-            bestDuration: 12,
-            bestDurationWeight: null,
-          },
-        ],
-        climbingMaxGrade: null,
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText((_, el) => el?.textContent === 'hold 0:12')).toBeInTheDocument()
-  })
-
-  it('joins the hold segment after e1RM/volume when all three are present, with weight when bestDurationWeight is set', () => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [
-          {
-            exerciseId: 'ex-3',
-            exerciseName: 'Weighted Dead Hang',
-            bestE1rm: 150,
-            bestE1rmWeight: 130,
-            bestE1rmReps: 5,
-            bestVolume: 2600,
-            bestDuration: 30,
-            bestDurationWeight: 25,
-          },
-        ],
-        climbingMaxGrade: null,
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText((_, el) => el?.textContent === 'e1RM 150 · 130×5  ·  vol 2600  ·  hold 0:30 · 25')).toBeInTheDocument()
-  })
-
-  it('renders the 1RM Calculator entry in the Tools section even with no records', () => {
-    usePersonalRecords.mockReturnValue({
-      data: { strength: [], climbingMaxGrade: null },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    expect(screen.getByText('1RM Calculator')).toBeInTheDocument()
-  })
-
-  it('navigates to /progress/calculator when the 1RM Calculator entry is clicked', () => {
-    usePersonalRecords.mockReturnValue({
-      data: { strength: [], climbingMaxGrade: null },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    fireEvent.click(screen.getByText('1RM Calculator'))
-    expect(nav).toHaveBeenCalledWith('/progress/calculator')
-  })
-
-  it('renders the Tools section before the Personal records section', () => {
-    usePersonalRecords.mockReturnValue({
-      data: { strength: [], climbingMaxGrade: null },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    const toolsHeading = screen.getByText('Tools')
-    const recordsHeading = screen.getByText('Personal records')
-    expect(toolsHeading.compareDocumentPosition(recordsHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-})
-
-describe('ProgressPage — kg mode', () => {
-  afterEach(() => usePrefs.setState({ weightUnit: 'lb' }))
-
-  it('converts e1RM, e1RM weight, volume, and hold weight (with kg suffix)', () => {
+  it('converts to kg', () => {
     usePrefs.setState({ weightUnit: 'kg' })
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: [
-          {
-            exerciseId: 'ex-3', exerciseName: 'Weighted Dead Hang',
-            bestE1rm: 150, bestE1rmWeight: 130, bestE1rmReps: 5, bestVolume: 2600,
-            bestDuration: 30, bestDurationWeight: 25,
-          },
-        ],
-        climbingMaxGrade: null,
-      },
-      isLoading: false,
-    })
-    render(<ProgressPage />)
-    // 150->68 kg, 130->59 kg, 2600->1179.3 kg, 25->11.3 kg
-    expect(
-      screen.getByText((_, el) => el?.textContent === 'e1RM 68 kg · 59 kg×5  ·  vol 1179.3 kg  ·  hold 0:30 · 11.3 kg'),
-    ).toBeInTheDocument()
-  })
-})
-
-describe('ProgressPage — search/filter/sort', () => {
-  const RECORDS = [
-    { exerciseId: 'ex-1', exerciseName: 'Zercher Squat', bestE1rm: 150, bestE1rmWeight: 130, bestE1rmReps: 5, bestVolume: 500, movementPattern: 'hinge' },
-    { exerciseId: 'ex-2', exerciseName: 'Bench Press', bestE1rm: 100, bestE1rmWeight: 90, bestE1rmReps: 5, bestVolume: 1200, movementPattern: 'push' },
-    { exerciseId: 'ex-3', exerciseName: 'Ab Wheel', bestE1rm: 50, bestE1rmWeight: 0, bestE1rmReps: null, bestVolume: 3000, movementPattern: null },
-  ]
-
-  function namesInOrder() {
-    return screen.getAllByText(/^(Ab Wheel|Bench Press|Zercher Squat)$/).map(el => el.textContent)
-  }
-
-  beforeEach(() => {
-    usePersonalRecords.mockReturnValue({
-      data: {
-        strength: RECORDS,
-        climbingMaxGrade: 6,
-        cardio: [{ activity: 'Run', bestDistanceKm: 5, bestDurationMinutes: 30, bestPaceDurationMinutes: null, bestPaceDistanceKm: null }],
-      },
-      isLoading: false,
-    })
+    show()
+    expect(screen.getByRole('button', { name: /^Squat/ })).toHaveTextContent('122 kg est. 1-rep max')
   })
 
-  it('defaults to e1RM-descending order', () => {
-    render(<ProgressPage />)
-    expect(namesInOrder()).toEqual(['Zercher Squat', 'Bench Press', 'Ab Wheel'])
+  it('opens the calculator', () => {
+    show()
+    fireEvent.click(screen.getByText('1RM Calculator'))
+    expect(screen.getByText('calculator page')).toBeInTheDocument()
   })
 
-  it('filters records by the search input', () => {
-    render(<ProgressPage />)
-    fireEvent.change(screen.getByLabelText('Search records'), { target: { value: 'bench' } })
-    expect(screen.getByText('Bench Press')).toBeInTheDocument()
-    expect(screen.queryByText('Zercher Squat')).not.toBeInTheDocument()
-    expect(screen.queryByText('Ab Wheel')).not.toBeInTheDocument()
+  it('remembers the tab used last', () => {
+    const { unmount } = show()
+    fireEvent.click(screen.getByRole('tab', { name: 'Climbing' }))
+    unmount()
+    show()
+    expect(screen.getByRole('tab', { name: 'Climbing' })).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('shows "No matching records." when the search matches nothing', () => {
-    render(<ProgressPage />)
-    fireEvent.change(screen.getByLabelText('Search records'), { target: { value: 'nonexistent' } })
+  it('shows the hardest grade, the project above it, months and first sends', () => {
+    show('/progress?tab=climbing')
+    expect(screen.getByText('Hardest send')).toBeInTheDocument()
+    expect(screen.getByText('V6: 7 tries, not sent yet')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /V5, \d+ V4/ }).length).toBeGreaterThan(1)
+    expect(screen.getByText('Strength for climbing')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Front Lever Progression.*0:18/ })).toBeInTheDocument()
+  })
+
+  it('lists records for bodyweight moves and holds too, with search, muscle filter and cardio', () => {
+    show('/progress?tab=records')
+    expect(screen.getByRole('button', { name: /Toe to Bars.*10 reps/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Front Lever Progression.*0:18/ })).toBeInTheDocument()
+    expect(screen.getByText('5 km · 4:00 /km · 20 min')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Filter by muscle'), { target: { value: 'Core' } })
+    expect(screen.queryByRole('button', { name: /Squat/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Cardio')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Search records'), { target: { value: 'zzz' } })
     expect(screen.getByText('No matching records.')).toBeInTheDocument()
   })
 
-  it('narrows the list with the movement-pattern filter', () => {
-    render(<ProgressPage />)
-    fireEvent.change(screen.getByLabelText('Filter by movement'), { target: { value: 'push' } })
-    expect(screen.getByText('Bench Press')).toBeInTheDocument()
-    expect(screen.queryByText('Zercher Squat')).not.toBeInTheDocument()
-    expect(screen.queryByText('Ab Wheel')).not.toBeInTheDocument()
+  it('has an empty state on every tab', () => {
+    useGameData.mockReturnValue({ data: { sessions: [], sets: [], climbs: [], cardio: [], checkins: [], seededPrs: [] }, isLoading: false, isError: false })
+    show('/progress?tab=records')
+    expect(screen.getByText('Log some workouts to see your records here.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Climbing' }))
+    expect(screen.getByText(/Log a climbing session/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Strength' }))
+    expect(screen.getByText(/to follow them here/)).toBeInTheDocument()
+  })
+})
+
+describe('ExercisePage', () => {
+  it('shows the trend, records and sessions, and reads points with the arrow keys', () => {
+    show('/progress')
+    fireEvent.click(screen.getByRole('button', { name: /^Squat/ }))
+    const chart = screen.getByRole('slider', { name: /Squat/ })
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringContaining('269 lb · 260 lb × 1'))
+    fireEvent.keyDown(chart, { key: 'ArrowLeft' })
+    expect(chart).toHaveAttribute('aria-valuetext', expect.stringContaining('248 lb · 240 lb × 1'))
+    expect(screen.getByText('Sessions (2)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /260 lb × 1.*Best/ }))
+    expect(screen.getByText('session page')).toBeInTheDocument()
   })
 
-  it('hides the climbing and cardio cards once a search or movement filter is active', () => {
-    render(<ProgressPage />)
-    expect(screen.getByText('Climbing')).toBeInTheDocument()
-    expect(screen.getByText('Cardio')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Search records'), { target: { value: 'bench' } })
-    expect(screen.queryByText('Climbing')).not.toBeInTheDocument()
-    expect(screen.queryByText('Cardio')).not.toBeInTheDocument()
-  })
-
-  it('reorders the list when sorting by Volume', () => {
-    render(<ProgressPage />)
-    fireEvent.change(screen.getByLabelText('Sort records'), { target: { value: 'volume' } })
-    expect(namesInOrder()).toEqual(['Ab Wheel', 'Bench Press', 'Zercher Squat'])
-  })
-
-  it('reorders the list when sorting by Name A–Z', () => {
-    render(<ProgressPage />)
-    fireEvent.change(screen.getByLabelText('Sort records'), { target: { value: 'name' } })
-    expect(namesInOrder()).toEqual(['Ab Wheel', 'Bench Press', 'Zercher Squat'])
+  it('says so when there is no history', () => {
+    show('/progress/exercise/nothing')
+    expect(screen.getByText('No history for this exercise yet.')).toBeInTheDocument()
   })
 })

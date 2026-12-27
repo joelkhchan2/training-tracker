@@ -1,30 +1,19 @@
 import { useMemo } from 'react'
 import { Card } from '../../components/ui/Card'
-import { useGame } from '../../data/game'
-import { climbingProgress } from '../../domain'
-import { useToday } from '../../lib/useToday'
+import { climbingProgress, type ClimbRow } from '../../domain'
 
 const SHOWN = 5
 
-/** Climbing at a glance: new problems sent per grade in the last 90 days against the 90 before, with
- *  the send rate. Hidden until there is climbing to show. */
-export function ClimbingProgressCard({ userId }: { userId: string | undefined }) {
-  const { data } = useGame(userId)
-  const today = useToday()
-  const { grades, mixed } = useMemo(() => {
-    if (!data) return { grades: [], mixed: false }
-    const dates = new Map(data.sessions.map(s => [s.id, s.date]))
-    return climbingProgress(data.climbs.flatMap(c => {
-      const date = dates.get(c.sessionId)
-      return date ? [{ date, grade: c.grade, count: c.count, attempts: c.attempts, repeatCount: c.repeatCount, repeatAttempts: c.repeatAttempts }] : []
-    }), today)
-  }, [data, today])
+/** New problems sent per grade in the last 90 days against the 90 before, with the send rate. Hidden
+ *  until there is climbing to show. */
+export function ClimbingProgressCard({ climbs, today }: { climbs: ClimbRow[]; today: string }) {
+  const { grades, mixed } = useMemo(() => climbingProgress(climbs, today), [climbs, today])
   if (grades.length === 0) return null
   const shown = grades.slice(0, SHOWN)
   const max = Math.max(1, ...shown.map(g => Math.max(g.sends, g.previousSends)))
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold text-text">Climbing, last 90 days</h2>
+      <h2 className="text-lg font-semibold text-text">Last 90 days, by grade</h2>
       <Card className="space-y-3">
         <ul className="space-y-3">
           {shown.map(g => (

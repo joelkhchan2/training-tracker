@@ -13,6 +13,7 @@ import { usePrefs } from '../settings/usePrefs'
 import { useAdvanceCursor, useSetCursorDay } from '../../data/cursorActions'
 import { ResumeCard } from './ResumeCard'
 import { HeroHomeCard } from '../game/HeroHomeCard'
+import { ClimbingBrief } from '../progress/ClimbingBrief'
 import { GameErrorBoundary } from '../game/GameErrorBoundary'
 
 export function HomePage() {
@@ -55,7 +56,7 @@ export function HomePage() {
           .map((ex) => todayMap[ex.exerciseName])
           .filter((id): id is string => !!id)
         if (ids.length > 0) {
-          const byId = await fetchLastSetsByExercise(ids, user.id)
+          const byId = await fetchLastSetsByExercise(ids, user.id, dayName)
           const byName: Record<string, { weight: number | null; reps: number | null; durationSeconds: number | null }[]> = {}
           for (const ex of prescription) {
             const id = todayMap[ex.exerciseName]
@@ -170,6 +171,7 @@ export function HomePage() {
               <p className="font-medium capitalize text-text">{discipline}</p>
               {target ? <p className="text-sm text-muted">{target}</p> : null}
             </Card>
+            {discipline === 'climbing' ? <ClimbingBrief /> : null}
 
             <Button
               fullWidth
