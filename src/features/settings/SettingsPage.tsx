@@ -81,6 +81,8 @@ export function SettingsPage() {
   const restTimerDefaultSeconds = usePrefs(s => s.restTimerDefaultSeconds)
   const restTimerHaptics = usePrefs(s => s.restTimerHaptics)
   const showRpe = usePrefs(s => s.showRpe)
+  const gameEnabled = usePrefs(s => s.gameEnabled)
+  const setGameEnabled = usePrefs(s => s.setGameEnabled)
   const gameSounds = usePrefs(s => s.gameSounds)
   const setGameSounds = usePrefs(s => s.setGameSounds)
   const autoFillSets = usePrefs(s => s.autoFillSets)
@@ -127,6 +129,23 @@ export function SettingsPage() {
               </label>
             ))
           )}
+        </Card>
+
+        <Card className="space-y-4">
+          <h2 className="text-lg font-semibold text-text">Game</h2>
+          <label className="flex items-start justify-between gap-3">
+            <span className="flex flex-col">
+              <span className="text-text">Hero, quests and arena</span>
+              <span className="text-xs text-muted">{gameEnabled ? 'Your training levels up a hero. Turn this off for a plain training log.' : 'Hidden. Your training still counts, so your hero is up to date if you turn it back on.'}</span>
+            </span>
+            <input type="checkbox" aria-label="Hero, quests and arena" checked={gameEnabled} onChange={e => setGameEnabled(e.target.checked)} />
+          </label>
+          {gameEnabled ? (
+            <label className="flex items-center justify-between gap-3">
+              <span className="text-text">Game sound effects</span>
+              <input type="checkbox" aria-label="Game sound effects" checked={gameSounds} onChange={e => setGameSounds(e.target.checked)} />
+            </label>
+          ) : null}
         </Card>
 
         <Card className="space-y-4">
@@ -313,16 +332,6 @@ export function SettingsPage() {
               aria-label="Show RPE when logging sets"
               checked={showRpe}
               onChange={(e) => setShowRpe(e.target.checked)}
-            />
-          </label>
-
-          <label className="flex items-center justify-between gap-3">
-            <span className="text-text">Game sound effects</span>
-            <input
-              type="checkbox"
-              aria-label="Game sound effects"
-              checked={gameSounds}
-              onChange={(e) => setGameSounds(e.target.checked)}
             />
           </label>
 

@@ -33,7 +33,8 @@ export function sessionReward(before: GameSnapshot, after: GameSnapshot): Sessio
   const reward: SessionReward = {
     xp,
     gp: after.gp - before.gp,
-    energy: after.arena.energy - before.arena.energy,
+    // What came back with time in the meantime was not earned by the session.
+    energy: Math.min(after.arena.energy - before.arena.energy, after.arena.energyEarned - before.arena.energyEarned),
     level: { from: before.level.level, to: after.level.level },
     bar: { from: before.level.intoLevel / before.level.needed, to: after.level.intoLevel / after.level.needed },
     chests: after.chests.filter(c => !had.has(c.key)).map(c => ({ key: c.key, label: c.label })),

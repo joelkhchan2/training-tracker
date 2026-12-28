@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ACHIEVEMENT_CATEGORIES, DAILY_QUEST_KEYS, ITEM_BASES, UNIQUES, type GearSlot } from '../../domain/game'
+import { ACHIEVEMENT_CATEGORIES, BONUS_QUESTS, DAILY_QUEST_KEYS, ITEM_BASES, UNIQUES, type GearSlot } from '../../domain/game'
 import { CATEGORY_ICON, CURRENCY_ICON, PURCHASE_ICON, SLOT_ICON, itemIcon, questIcon } from './icons'
 import { zoneScene } from './sprites'
 
@@ -20,7 +20,7 @@ describe('game icons', () => {
     expect(itemIcon({ slot: 'legs', name: 'Plain Climbing Pants of Greed', unique: undefined })).toBe('icons/g-climbing-pants')
   })
   it('quests, categories, currencies, slots and scenes all have art', () => {
-    for (const k of [...DAILY_QUEST_KEYS, 'w_sessions', 'w_daily', 'w_variety', 'w_rest', 'w_clears', 'w_steps', 'w_pr', 'w_cardio', 'w_climb', 'w_beat']) expect(exists(questIcon(k)), k).toBe(true)
+    for (const k of [...DAILY_QUEST_KEYS, 'w_sessions', 'w_daily', 'w_variety', 'w_rest', 'w_clears', 'w_steps', 'w_pr', 'w_cardio', 'w_climb', 'w_beat', 'w_plan', 'w_core', 'w_balance', 'w_newsends', 'w_grades', ...BONUS_QUESTS.map(b => b.key)]) expect(exists(questIcon(k)), k).toBe(true)
     for (const c of ACHIEVEMENT_CATEGORIES) expect(exists(CATEGORY_ICON[c]), c).toBe(true)
     for (const id of [...Object.values(CURRENCY_ICON), ...Object.values(PURCHASE_ICON), ...Object.values(SLOT_ICON), 'icons/c-chest-open', 'icons/fx-star']) expect(exists(id), id).toBe(true)
     for (const z of ['Foothills', 'The Crag', 'Iron Caverns', 'Glacier', 'Storm Ridge', 'The Summit', 'Ascension IV']) {

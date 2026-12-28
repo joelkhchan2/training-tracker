@@ -36,6 +36,7 @@ interface PrefsState extends Prefs {
   setRestTimerDefaultSeconds: (restTimerDefaultSeconds: number) => void
   setRestTimerHaptics: (restTimerHaptics: boolean) => void
   setShowRpe: (showRpe: boolean) => void
+  setGameEnabled: (gameEnabled: boolean) => void
   setGameSounds: (gameSounds: boolean) => void
   setAutoFillSets: (autoFillSets: boolean) => void
   /** Set (or clear) the per-exercise carry-forward override for one exercise name. */
@@ -67,6 +68,7 @@ export const usePrefs = create<PrefsState>((set, get) => {
       setRestTimerDefaultSeconds,
       setRestTimerHaptics,
       setShowRpe,
+      setGameEnabled,
       setGameSounds,
       setAutoFillSets,
       setAutoFillForExercise,
@@ -89,6 +91,7 @@ export const usePrefs = create<PrefsState>((set, get) => {
     setRestTimerDefaultSeconds: (restTimerDefaultSeconds) => persistApply({ restTimerDefaultSeconds }),
     setRestTimerHaptics: (restTimerHaptics) => persistApply({ restTimerHaptics }),
     setShowRpe: (showRpe) => persistApply({ showRpe }),
+    setGameEnabled: (gameEnabled) => persistApply({ gameEnabled }),
     setGameSounds: (gameSounds) => persistApply({ gameSounds }),
     setAutoFillSets: (autoFillSets) => persistApply({ autoFillSets }),
     setAutoFillForExercise: (exerciseName, value) =>

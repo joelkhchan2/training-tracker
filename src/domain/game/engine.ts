@@ -4,19 +4,21 @@ import { strengthLevel } from '../strengthStandards'
 import { muscleGroupFor } from '../volume'
 import { HOME_WORKOUT_SESSION_TYPE, QUICK_SETS_SESSION_TYPE } from '../presets/homeWorkout'
 import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievements'
-import { energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
+import { arenaBounties, energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
+import { bonusQuestDef, bonusQuestFor } from './bonus'
 import { bodyweightKey, cardioClass, holdKey, hangingCoreKey, isLoadedHang, liftKey, type LiftKey } from './classify'
 import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
 import { currentEquipped, gpMultiplier, makeBonusTimeline, pityStatus, sumBonuses, xpMultiplier, type Bonuses, type PityStatus, type XpCategory } from './loot'
 import { rollD20, seededRng } from './rng'
-import { QUICK_SESSION_MIN_SETS, rulesFor, type Ruleset } from './rules'
+import { QUICK_SESSION_MIN_SETS, RULESETS, rulesFor, type EnergyRefill, type Ruleset } from './rules'
 import { computeStats, type CharacterStats } from './stats'
 import { sanitizeInput } from './sanitize'
+import { buildTrainingWeek, missedBefore, weekdayOf, type TrainingWeek } from './trainingWeek'
 import { assignWeeklyQuests, type AssignedQuest, type WeekCounter, type WeeklyQuestKey } from './weekly'
 import {
   DAILY_QUEST_KEYS, EQUIP_SLOTS, questTargetsFor, rarityRank,
-  type DailyQuestKey, type EquipSlot, type GameInput, type GameSession, type GameSet, type GearItem, type Rarity,
+  type DailyQuestKey, type EquipSlot, type GameInput, type GameSession, type GameSet, type GearItem, type Rarity, type TrainingPlan,
 } from './types'
 
 /** Engine contract:
@@ -87,13 +89,25 @@ export interface GameSnapshot {
   goals: { weeklySessions: number; nextWeeklySessions: number; steps: number }
   dailyQuests: DailyQuestStatus[]
   dailyClearStreak: number
+  /** Today's extra quest (null before it existed). */
+  bonusQuest: { key: string; label: string; hint: string; done: boolean } | null
   weeklyQuests: WeeklyQuestStatus[]
+  /** Weekly quests that can stay undone and still earn the weekly chest. */
+  weeklySlack: number
+  trainingWeek: TrainingWeek
   stats: CharacterStats
   equipped: Partial<Record<EquipSlot, GearItem>>
   bonuses: Bonuses
   inventory: GearItem[]
   pity: PityStatus
-  arena: { energy: number; energyCap: number; energyEarned: number; gearScore: number; hero: HeroCombat; training: TrainingCounts; energyDebt: number; stage: number; maxStage: number; fights: number; bossesCleared: number[] }
+  arena: {
+    energy: number; energyCap: number; energyEarned: number
+    /** Energy that comes back with time: how, when the next one is due, and until when it runs faster. */
+    refill: EnergyRefill | null; nextEnergyAt: string | null; fastUntil: string | null
+    /** This week's bounty, if there is one. */
+    bounty: { wins: number; target: number; gp: number; rerollTokens: number } | null
+    gearScore: number; hero: HeroCombat; training: TrainingCounts; energyDebt: number; stage: number; maxStage: number; fights: number; bossesCleared: number[]
+  }
   feed: RewardEvent[]
   metrics: Record<string, number>
 }
@@ -104,6 +118,7 @@ type Ev =
   | { type: 'seed'; at: string; order: 0; id: string; pr: GameInput['seededPrs'][number] }
   | { type: 'session'; at: string; order: 1; id: string; s: GameSession }
   | { type: 'quest'; at: string; order: 2; id: string; date: string; key: DailyQuestKey; source: 'tap' | 'auto' }
+  | { type: 'bonus'; at: string; order: 2; id: string; date: string; label: string }
   | { type: 'dayEnd'; at: string; order: 3; id: string; date: string }
 
 export function computeGame(raw: GameInput): GameSnapshot {
@@ -180,6 +195,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const [date, key] = k.split('|') as [string, DailyQuestKey]
     events.push({ type: 'quest', at: v.at, order: 2, id: k, date, key, source: v.source })
   }
+  for (const [date, b] of Object.entries(state.bonus)) {
+    const def = b.done && date <= today && rulesFor(date).bonusQuest ? bonusQuestDef(b.key) : null
+    if (def) events.push({ type: 'bonus', at: b.at, order: 2, id: `bonus:${date}`, date, label: def.label })
+  }
   // Day-end markers (for rest days), only for days before today in weeks that have sessions:
   // an idle week earns nothing, and a typo'd year never makes the replay walk centuries. Whether a
   // day was a rest day is decided from session DATES, never from event order.
@@ -211,6 +230,13 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const m = disciplinesPerWeek.get(w) ?? new Map<string, number>()
     m.set(s.discipline, (m.get(s.discipline) ?? 0) + 1)
     disciplinesPerWeek.set(w, m)
+  }
+
+  const planByDate = new Map<string, TrainingPlan | null>()
+  const planFor = (date: string): TrainingPlan | null => {
+    let p = planByDate.get(date)
+    if (p === undefined) { p = questTargetsFor(state.questTargetLog, date).plan ?? null; planByDate.set(date, p) }
+    return p
   }
 
   // ---- running state
@@ -359,8 +385,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
       const prev4 = [4, 3, 2, 1].map(k => addDays(week, -7 * k))
       const previousDailyQuests = prev4.reduce((n, w) => n + (questsPerWeek.get(w) ?? 0), 0)
       const previousStepDays = prev4.reduce((n, w) => n + (stepDaysPerWeek.get(w) ?? 0), 0)
-      const assigned = assignWeeklyQuests(userId, { week, rules: rulesFor(week), sessionGoal: goal, previousSessions, recentDisciplines, previousDailyQuests, previousStepDays })
-      w = { assigned, goal, counters: { sessions: 0, dailyQuests: 0, disciplines: 0, restDays: 0, clears: 0, stepDays: 0, prs: 0, cardioMinutes: 0, hardClimbAttempts: 0 }, disciplines: new Set(), done: new Set() }
+      const assigned = assignWeeklyQuests(userId, { week, rules: rulesFor(week), sessionGoal: goal, previousSessions, recentDisciplines, previousDailyQuests, previousStepDays, plannedDays: planFor(week)?.days.length ?? 0 })
+      w = { assigned, goal, counters: { sessions: 0, dailyQuests: 0, disciplines: 0, restDays: 0, clears: 0, stepDays: 0, prs: 0, cardioMinutes: 0, hardClimbAttempts: 0, plannedDays: 0, coreSets: 0, muscleGroups: 0, newSends: 0, climbGrades: 0 }, disciplines: new Set(), done: new Set() }
       weeks.set(week, w)
     }
     return w
@@ -375,7 +401,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
       w.done.add(q.key)
       add('weekly.questsCompleted', 1)
       award(at, r.xp.weeklyQuest, r.gp.weeklyQuest, 'quest', `Weekly: ${q.label}`, 'weekly', `weekly:${week}:${q.key}`)
-      if (w.done.size === w.assigned.length) {
+      if (w.done.size === w.assigned.length - (r.weekly.clearSlack ?? 0)) {
+        add('weekly.clears', 1)
         chests.push({ key: ck(`weekly:${week}`), label: `Weekly clear chest (${week})`, earnedAt: at, floor: r.weekly.clearChestFloor, ilvl: curLevel })
       }
     }
@@ -442,6 +469,14 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const stepRuns = new Map<string, number>()
   const classesSeen = new Set<string>()
 
+  const exercisesSeen = new Set<string>()
+  const weekdaysSeen = new Set<number>()
+  /** Days already judged against the plan (by the first session of the day). */
+  const planJudged = new Set<string>()
+  const keptPerWeek = new Map<string, number>()
+  const weekGrades = new Map<string, Set<number>>()
+  const GROUPS = ['Chest', 'Back', 'Shoulders', 'Legs', 'Core']
+
   // Muscle groups trained per week (this game), for the balanced-week achievements.
   const weekGroups = new Map<string, Set<string>>()
   const groupNames = new Map<string, string>()
@@ -450,7 +485,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
     if (g === undefined) { g = muscleGroupFor(name); groupNames.set(name, g) }
     return g
   }
-  const fullBody = (g: Set<string>) => ['Chest', 'Back', 'Shoulders', 'Legs', 'Core'].every(x => g.has(x))
+  const groupsDone = (g: Set<string>) => GROUPS.filter(x => g.has(x)).length
+  const fullBody = (g: Set<string>) => groupsDone(g) === GROUPS.length
 
   const recentFrom = addDays(today, -29)
   let recentCardioMinutes = 0
@@ -525,6 +561,17 @@ export function computeGame(raw: GameInput): GameSnapshot {
       continue
     }
 
+    if (ev.type === 'bonus') {
+      if (!inGame) continue
+      const r = rulesFor(ev.date)
+      add('quests.bonus', 1)
+      award(ev.at, r.xp.quest, r.gp.quest, 'quest', `Bonus quest: ${ev.label}`, 'quest', `quest:${ev.id}`)
+      energyEarn.push({ at: ev.at, amount: r.energy.perQuest, cap: r.energy.cap })
+      bump(weekStart(ev.date), 'dailyQuests', 1, ev.at)
+      checkAchievements(ev.at)
+      continue
+    }
+
     if (ev.type === 'dayEnd' && !inGame) continue
     if (ev.type === 'dayEnd') {
       const wk = weekStart(ev.date)
@@ -551,11 +598,14 @@ export function computeGame(raw: GameInput): GameSnapshot {
       const fE = r.xp.sameDaySessionFactors[Math.min(nthE, r.xp.sameDaySessionFactors.length - 1)]
       // Banked when it was SAVED: a session logged late must not be lost to a bank that was full
       // on the day it happened and has been spent since.
-      if (fE > 0 && inGame && whole) energyEarn.push({ at: s.savedAt && s.savedAt > at ? s.savedAt : at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap })
+      if (fE > 0 && inGame && whole) energyEarn.push({ at: s.savedAt && s.savedAt > at ? s.savedAt : at, amount: Math.round(r.energy.perSession * fE), cap: r.energy.cap, session: true })
     }
     const md = whole ? s.date.slice(5) : ''
     if (md === '12-25') add('special.christmas', 1)
     if (md === '01-01') add('special.newyear', 1)
+    if (md === '02-14') add('special.valentine', 1)
+    if (md === '03-14') add('special.piday', 1)
+    if (md === '05-04') add('special.maythe4th', 1)
     if (md === '10-31') add('special.halloween', 1)
     if (md === '02-29') add('special.leapday', 1)
     if (whole && isFriday13(s.date)) add('special.friday13', 1)
@@ -573,6 +623,30 @@ export function computeGame(raw: GameInput): GameSnapshot {
     const discBefore = wk.disciplines.size
     if (inGame && whole) wk.disciplines.add(disc)
     if (!triBefore && tri(wk.disciplines)) add('weeks.allThree', 1)
+
+    // The plan: training on a day you chose, and coming straight back after missing one.
+    if (whole && inGame && r.plan && !planJudged.has(s.date)) {
+      planJudged.add(s.date)
+      const plan = planFor(s.date)
+      const day = weekdayOf(s.date)
+      const missed = missedBefore(s.date, r.plan.bounceDays, sessionDates, d => (d >= gameStart ? planFor(d) : null))
+      const onPlan = !!plan?.days.includes(day)
+      if (plan && (onPlan || (plan.backup === day && missed))) {
+        add('plan.daysKept', 1)
+        award(at, r.plan.xp, r.plan.gp, 'other', onPlan ? 'Trained on a planned day' : 'Backup day used', 'bonus', `plan:${s.date}`)
+        bump(week, 'plannedDays', 1, at)
+        if (onPlan) {
+          const kept = (keptPerWeek.get(week) ?? 0) + 1
+          keptPerWeek.set(week, kept)
+          if (kept === plan.days.length) add('plan.fullWeeks', 1)
+        }
+      }
+      if (missed) {
+        add('plan.bounceBacks', 1)
+        award(at, r.plan.bounceXp, r.plan.bounceGp, 'other', 'Bounced back after a missed day', 'bonus', `bounce:${s.date}`)
+      }
+    }
+    if (whole && inGame) { weekdaysSeen.add(weekdayOf(s.date)); max('days.weekdays', weekdaysSeen.size) }
 
     // Comeback after a lapse (a welcome, not a punishment) and fresh start on a new month.
     if (whole && lastSessionDate && daysBetween(lastSessionDate, s.date) >= r.xp.comebackGapDays) {
@@ -601,7 +675,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
       let tonnage = 0
       const groups = weekGroups.get(week) ?? new Set<string>()
       weekGroups.set(week, groups)
-      const fullBefore = fullBody(groups)
+      const groupsBefore = groupsDone(groups)
+      let coreSets = 0
       const sessBest = new Map<string, { e1rm: number; reps: number; dur: number }>()
       for (const x of sets) {
         const reps = x.reps ?? 0
@@ -643,13 +718,18 @@ export function computeGame(raw: GameInput): GameSnapshot {
         if ((x.durationSeconds ?? 0) >= 5 && isLoadedHang(x.exerciseName)) max('hang.addedMax', w)
         const group = groupOf(x.exerciseName)
         add(`sets.group.${group}`, 1)
+        if (group === 'Core') coreSets++
+        if (inGame) exercisesSeen.add(name)
         if (inGame) groups.add(group)
         tonnage += w * reps
         const hk = holdKey(x.exerciseName)
         if (hk && (x.durationSeconds ?? 0) > 0) max(`hold.max.${hk}`, x.durationSeconds as number)
       }
       max('session.tonnage', Math.round(tonnage))
-      if (!fullBefore && fullBody(groups)) add('weeks.fullBody', 1)
+      max('exercises.distinct', exercisesSeen.size)
+      if (groupsBefore < GROUPS.length && fullBody(groups)) add('weeks.fullBody', 1)
+      bump(week, 'muscleGroups', groupsDone(groups) - groupsBefore, at)
+      bump(week, 'coreSets', coreSets, at)
       for (const m of inGame ? [metrics, life] : [life]) {
         // Only a total of all three lifts counts.
         if (m['e1rm.squat'] && m['e1rm.bench'] && m['e1rm.deadlift']) {
@@ -680,6 +760,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
       const [fAt, f1, f2, fLow] = r.xp.gradeFactors
       let raw = 0
       let sessionSends = 0
+      let sessionNew = 0
+      const grades = new Set<number>()
       for (const c of rows) {
         const n = parseVGrade(c.grade)
         if (n == null) continue
@@ -698,6 +780,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         add('climb.attempts', att)
         if (share) {
           add('climb.newSends', newSends)
+          sessionNew += newSends
           // Tries are logged per grade, not per problem. A send that was not a flash took at least two
           // tries, so at least this many of the sends were flashes.
           const flashes = Math.max(0, 2 * newSends - newAtt)
@@ -709,6 +792,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         if (maxBefore >= 0 && n >= maxBefore - 1) bump(week, 'hardClimbAttempts', att, at)
         sessionSends += c.count
         if (c.count > 0) {
+          grades.add(n)
           if (maxBefore >= 0 && n > maxBefore && n + 1 > (life['climb.maxGradePlus1'] ?? 0)) {
             awardPr(week, at, s.date, r, 'climbing', `PR: first V${n} send`, `pr:${s.id}:grade`)
           }
@@ -716,6 +800,16 @@ export function computeGame(raw: GameInput): GameSnapshot {
         }
       }
       max('climb.sessionSends', sessionSends)
+      max('climb.sessionNew', sessionNew)
+      max('climb.sessionGrades', grades.size)
+      bump(week, 'newSends', sessionNew, at)
+      if (inGame) {
+        const seen = weekGrades.get(week) ?? new Set<number>()
+        weekGrades.set(week, seen)
+        const had = seen.size
+        for (const g of grades) seen.add(g)
+        bump(week, 'climbGrades', seen.size - had, at)
+      }
       award(at, Math.round((Math.min(r.xp.climbingCap, Math.round(raw)) + r.xp.sessionBonus) * f), Math.round(r.gp.session * f), 'climbing', sessionLabel(`${s.sessionType || 'Climbing'} session`), 'session', `session:${s.id}`)
     } else if (disc === 'cardio') {
       const rows = cardioBySession.get(s.id) ?? []
@@ -772,6 +866,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
       if (ws === wk.goal) {
         weekHitAt.set(week, s.date)
         weekHitTime.set(week, at)
+        add('weeks.goalMet', 1)
         const wager = wagersByWeek.get(week)
         // Judged by local DATE: a wager counts if placed on or before the day the goal was hit
         // (session timestamps can be coarse or in another time zone).
@@ -814,6 +909,16 @@ export function computeGame(raw: GameInput): GameSnapshot {
     lastHitWeek = w
     max('weekly.streak', weekStreak)
     checkAchievements(when)
+  }
+
+  // ---- weekly arena bounty (game currency only)
+  const bounties = arenaBounties(state.arena.claims)
+  for (const b of bounties.met) {
+    const x = rulesFor(b.week).arenaBounty
+    if (!x) continue
+    credit(b.at, 'gp', x.gp, `bounty:${b.week}`)
+    credit(b.at, 'reroll', x.rerollTokens, `bounty:${b.week}`)
+    feed.push({ at: b.at, label: `Arena bounty: ${x.wins} fights won this week`, xp: 0, gp: x.gp, kind: 'arena' })
   }
 
   // ---- meta achievements (from game actions); GP/tokens/chests only, never XP
@@ -873,6 +978,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
     source: questAt.get(`${today}|${key}`)?.source ?? null,
     target: key === 'steps10k' ? `${curGoals.steps.toLocaleString('en-US')} steps` : `${tToday[key].sets} x ${tToday[key].reps}`,
   }))
+  const bonusState = state.bonus[today]
+  // One already done keeps showing, even if an update changed what would be offered today.
+  const bonusDef = nowRules.bonusQuest ? (bonusState?.done ? bonusQuestDef(bonusState.key) : null) ?? bonusQuestFor(userId, today) : null
+  const bonusQuest = bonusDef ? { key: bonusDef.key, label: bonusDef.label, hint: bonusDef.hint, done: bonusState?.done === true } : null
   const dailyClearAlive = Math.max(clearRuns.get(today) ?? 0, clearRuns.get(addDays(today, -1)) ?? 0)
 
   const weeklyQuests: WeeklyQuestStatus[] = curWeekState.assigned.map(q => ({
@@ -919,7 +1028,15 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const stats = computeStats({ metrics: life, recentCardioMinutes, recentStepDays, weeklyStreak: lifeStreak })
   const gs = gearScore(equippedItems)
   const training: TrainingCounts = { strength: metrics['sessions.strength'] ?? 0, climbing: metrics['sessions.climbing'] ?? 0, sessions: metrics['sessions.total'] ?? 0, quests: metrics['quests.completed'] ?? 0 }
-  const energy = energyBalance(energyEarn, state.arena.claims)
+  const startOf = (d: string) => `${d > gameStart ? d : gameStart}T00:00:00.000Z`
+  const energy = energyBalance(energyEarn, state.arena.claims, RULESETS.flatMap(r => (r.energy.refill ? [{ from: startOf(r.effectiveFrom), refill: r.energy.refill }] : [])), now)
+  const bounty = rulesFor(curWeek).arenaBounty
+  const goalSessions = new Map<string, number>()
+  for (const [date, list] of sessionsByDate) {
+    const w = weekStart(date)
+    goalSessions.set(w, (goalSessions.get(w) ?? 0) + Math.min(2, list.filter(s => !loose.has(s.id)).length))
+  }
+  const trainingWeek = buildTrainingWeek({ today, sessionDates, planFor, sessionsIn: w => goalSessions.get(w) ?? 0, goalFor: w => goalsFor(state.questTargetLog, w).weeklySessions })
 
   return {
     rules: nowRules,
@@ -949,7 +1066,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
     goals: { weeklySessions: curWeekState.goal, nextWeeklySessions: goalsFor(state.questTargetLog, addDays(curWeek, 7)).weeklySessions, steps: curGoals.steps },
     dailyQuests,
     dailyClearStreak: dailyClearAlive,
+    bonusQuest,
     weeklyQuests,
+    weeklySlack: rulesFor(curWeek).weekly.clearSlack ?? 0,
+    trainingWeek,
     stats,
     equipped,
     bonuses,
@@ -958,6 +1078,10 @@ export function computeGame(raw: GameInput): GameSnapshot {
       energy: energy.available,
       energyCap: nowRules.energy.cap,
       energyEarned: energy.earnedTotal,
+      refill: nowRules.energy.refill ?? null,
+      nextEnergyAt: energy.nextAt,
+      fastUntil: energy.fastUntil,
+      bounty: bounty ? { wins: bounties.wins.get(curWeek) ?? 0, target: bounty.wins, gp: bounty.gp, rerollTokens: bounty.rerollTokens } : null,
       gearScore: gs,
       hero: heroCombat({ str: stats.str.exact, dex: stats.dex.exact, con: stats.con.exact, level: level.level, gear: gs, training }),
       training,
@@ -998,6 +1122,7 @@ export function metaTimelines(input: GameInput, levelTimes: Record<number, strin
     'arena.maxStage': [],
     'arena.bosses': sortT(s.arena.claims.flatMap(c => c.bosses.map(() => c.at))),
     'arena.wins': [],
+    'arena.bounties': arenaBounties(s.arena.claims).met.map(b => b.at),
   }
   // level: index n-1 holds the time level n was reached (level 1 = start).
   const maxLevel = Math.max(1, ...Object.keys(levelTimes).map(Number))

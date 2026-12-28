@@ -42,6 +42,9 @@ const QUEST: Record<string, string> = {
   pushups: 'q-pushups', pullups: 'q-pullups', steps10k: 'q-steps',
   w_sessions: 'q-sessions', w_daily: 'q-daily', w_variety: 'q-variety', w_rest: 'q-rest', w_clears: 'q-clears', w_steps: 'q-steps',
   w_pr: 'q-pr', w_cardio: 'q-cardio', w_climb: 'q-climb', w_beat: 'q-beat',
+  w_plan: 'g-stopwatch', w_core: 'a-bodyweight', w_balance: 'a-strength', w_newsends: 'a-climbing', w_grades: 'q-climb',
+  b_mobility: 'a-holds', b_walk: 'q-steps', b_sleep: 'q-rest', b_forearm: 'g-finger-tape', b_protein: 'fx-heart', b_pack: 'g-chalk-bag',
+  b_stretch: 'a-holds', b_water: 'fx-heart', b_breath: 'fx-sun', b_aim: 'q-beat',
 }
 export const questIcon = (key: string) => `icons/${QUEST[key] ?? 'q-daily'}`
 

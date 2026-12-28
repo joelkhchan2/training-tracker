@@ -19,6 +19,9 @@ export interface Prefs {
   restTimerDefaultSeconds: number
   restTimerHaptics: boolean
   showRpe: boolean
+  /** The game layer (hero, quests, arena, rewards). Off hides all of it; training is logged the same and
+   *  still counts, because the game is worked out from the log. */
+  gameEnabled: boolean
   /** Sound effects in the game (battles, chests, rewards). Off by default: gyms have headphones. */
   gameSounds: boolean
   /** Global default (true) for the carry-forward-when-editing behavior: editing a set's
@@ -47,6 +50,7 @@ export const DEFAULT_PREFS: Prefs = {
   restTimerDefaultSeconds: 120,
   restTimerHaptics: true,
   showRpe: true,
+  gameEnabled: true,
   gameSounds: false,
   autoFillSets: true,
   autoFillSetsByExercise: {},
@@ -118,6 +122,7 @@ export function coercePrefs(p: Partial<Prefs>): Prefs {
         : DEFAULT_PREFS.restTimerDefaultSeconds,
     restTimerHaptics: typeof p.restTimerHaptics === 'boolean' ? p.restTimerHaptics : DEFAULT_PREFS.restTimerHaptics,
     showRpe: typeof p.showRpe === 'boolean' ? p.showRpe : DEFAULT_PREFS.showRpe,
+    gameEnabled: typeof p.gameEnabled === 'boolean' ? p.gameEnabled : DEFAULT_PREFS.gameEnabled,
     gameSounds: typeof p.gameSounds === 'boolean' ? p.gameSounds : DEFAULT_PREFS.gameSounds,
     autoFillSets: typeof p.autoFillSets === 'boolean' ? p.autoFillSets : DEFAULT_PREFS.autoFillSets,
     autoFillSetsByExercise: coerceAutoFillMap(p.autoFillSetsByExercise),

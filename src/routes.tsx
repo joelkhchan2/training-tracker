@@ -24,6 +24,7 @@ import { ClimbingLogPage } from './features/climbing/ClimbingLogPage'
 import { HomeWorkoutPage } from './features/homeWorkout/HomeWorkoutPage'
 import { QuickSetPage } from './features/quickSet/QuickSetPage'
 import { HeroPage } from './features/game/HeroPage'
+import { WeekPage } from './features/week/WeekPage'
 
 function Protected({ children }: { children: ReactNode }) {
   const { session, loading, user } = useAuth()
@@ -84,6 +85,7 @@ export function AppRoutes() {
       <Route path="/quick-set" element={<Protected><QuickSetPage /></Protected>} />
       <Route path="/home-workout" element={<Protected><HomeWorkoutPage /></Protected>} />
       <Route path="/history/:sessionId" element={<Protected><SessionDetailPage /></Protected>} />
+      <Route path="/week" element={<Protected><WeekPage /></Protected>} />
       <Route path="/progress/exercise/:key" element={<Protected><ExercisePage /></Protected>} />
       <Route path="/progress/calculator" element={<Protected><OneRepMaxCalculatorPage /></Protected>} />
 

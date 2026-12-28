@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   applyGameAction, computeGame, diffState, eventsForAction, foldEvents,
@@ -134,7 +134,19 @@ export function useGame(userId: string | undefined) {
   // `today` is a dependency: an app left open overnight must roll over to the new day's quests
   // even when no data changed.
   const today = useToday()
-  const snapshot = useMemo(() => (q.data ? snapshotFor(q.data, new Date(), today) : null), [q.data, today])
+  // Energy comes back with time, so the snapshot is also worked out again when the next one is due (on
+  // a phone that slept through it: when the app is opened again).
+  const [refills, setRefills] = useState(0)
+  const snapshot = useMemo(() => (q.data && refills >= 0 ? snapshotFor(q.data, new Date(), today) : null), [q.data, today, refills])
+  const due = snapshot?.arena.nextEnergyAt ?? null
+  useEffect(() => {
+    if (!due) return
+    const left = Date.parse(due) - Date.now()
+    const check = () => { if (Date.now() >= Date.parse(due)) setRefills(n => n + 1) }
+    const t = setTimeout(check, Math.max(1000, left + 500))
+    document.addEventListener('visibilitychange', check)
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', check) }
+  }, [due])
   return { ...q, snapshot }
 }
 

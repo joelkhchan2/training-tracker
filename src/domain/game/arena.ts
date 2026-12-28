@@ -1,14 +1,16 @@
 import { slotsForItem } from './loot'
 import { rarityRank, type ArenaClaim, type ArenaState, type EquipSlot, type GearItem } from './types'
 import { seededRng, type Rng } from './rng'
+import { rulesFor, type EnergyRefill } from './rules'
+import { dateOf, weekStart } from './dates'
 
 /** Idle arena: a pure, seeded auto-battler.
  *
  *  - The hero's combat stats come from real ability scores (STR/DEX/CON, which come only from
  *    training data), character level and equipped gear score. Getting stronger in real life is
  *    the main way to push further.
- *  - Fights cost energy, and energy is earned ONLY by training (sessions, daily quests), never by
- *    wall-clock time. Unspent energy banks up to a cap.
+ *  - Fights cost energy. Training (sessions, daily quests) earns most of it and banks up to a cap; a
+ *    few also come back with time, faster in the days after a session, up to a much lower limit.
  *  - Every fight is seeded by (user, global fight index), so the same hero facing the same stage
  *    always gets the same result; results are stored in the claim, so later stat changes never
  *    rewrite past fights. */
@@ -223,24 +225,87 @@ export function applyArenaRun(arena: ArenaState, run: ArenaRun): ArenaState {
 }
 
 /** Energy earned at a moment, with the bank cap of the ruleset in force then. */
-export interface EnergyEvent { at: string; amount: number; cap: number }
+export interface EnergyEvent { at: string; amount: number; cap: number; /** A session: energy refills faster for a while. */ session?: boolean }
+/** The refill in force from a moment on (none before the first). */
+export interface RefillPeriod { from: string; refill: EnergyRefill }
 
-/** Energy available at the end, folding earn events (capped bank) and claim spends in time order. */
-export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[]): { available: number; earnedTotal: number; debt: number } {
+export interface EnergyBalance {
+  available: number
+  /** Earned by training. What came back with time is not in it. */
+  earnedTotal: number
+  debt: number
+  /** When time gives the next one, or null while there is enough for the refill to rest. */
+  nextAt: string | null
+  /** The refill runs faster until then (null when it does not). */
+  fastUntil: string | null
+}
+
+/** Energy at `now`: earn events (capped bank), claim spends and the refill with time, in time order. */
+export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[], refills: RefillPeriod[] = [], now = ''): EnergyBalance {
   const ev = [
-    ...earn.map(e => ({ at: e.at, d: e.amount, spend: false, cap: e.cap })),
-    ...claims.map(c => ({ at: c.at, d: -c.fights, spend: true, cap: Infinity })),
-  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.spend) - Number(b.spend)))
+    ...refills.filter(r => r.from <= now).map(r => ({ at: r.from, d: 0, order: 0, cap: 0, session: false, rule: r.refill })),
+    ...earn.map(e => ({ at: e.at, d: e.amount, order: 1, cap: e.cap, session: e.session === true, rule: null })),
+    ...claims.map(c => ({ at: c.at, d: -c.fights, order: 2, cap: Infinity, session: false, rule: null })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.order - b.order))
+  const HOUR = 3_600_000
   let bank = 0
   let earnedTotal = 0
-  for (const e of ev) {
-    // No floor on spends: if energy that paid for fights is later taken back (a quest undone, a
-    // session deleted), the bank goes into debt and future training repays it first. Clamping
-    // here would let undo-and-redo mint free fights.
-    if (e.spend) bank += e.d
-    else { earnedTotal += e.d; bank = Math.min(e.cap, bank + e.d) }
+  let rule: EnergyRefill | null = null
+  let clock = 0
+  let fastUntil = 0
+  /** Time served towards the next one, in ms at normal speed. */
+  let carry = 0
+  const pass = (to: number) => {
+    if (rule) for (const [end, speed] of [[Math.min(to, fastUntil), rule.fasterTimes], [to, 1]]) {
+      if (!(end > clock)) continue
+      const full = rule.everyHours * HOUR
+      if (bank < rule.upTo) {
+        carry += (end - clock) * speed
+        const n = Math.min(Math.floor(carry / full), rule.upTo - bank)
+        bank += n
+        carry -= n * full
+      }
+      // The clock only runs while there is room, so a full refill never saves up time.
+      if (bank >= rule.upTo) carry = 0
+      clock = end
+    }
+    if (to > clock) clock = to
   }
-  return { available: Math.max(0, bank), earnedTotal, debt: Math.max(0, -bank) }
+  for (const e of ev) {
+    if (refills.length) pass(Date.parse(e.at))
+    if (e.rule) rule = e.rule
+    // No floor on spends: if energy that paid for fights is later taken back (a quest undone, a
+    // session deleted), the bank goes into debt and what comes in next repays it first. Clamping
+    // here would let undo-and-redo mint free fights.
+    if (e.d < 0) bank += e.d
+    else if (e.d > 0) { earnedTotal += e.d; bank = Math.max(bank, Math.min(e.cap, bank + e.d)) }
+    if (e.session && rule) fastUntil = Math.max(fastUntil, clock + rule.fasterForHours * HOUR)
+  }
+  pass(Date.parse(now))
+  let nextAt: number | null = null
+  if (rule && bank < rule.upTo) {
+    const left = rule.everyHours * HOUR - carry
+    const fast = Math.max(0, fastUntil - clock)
+    nextAt = left <= fast * rule.fasterTimes ? clock + left / rule.fasterTimes : clock + fast + (left - fast * rule.fasterTimes)
+  }
+  return {
+    available: Math.max(0, bank), earnedTotal, debt: Math.max(0, -bank),
+    nextAt: nextAt == null ? null : new Date(Math.ceil(nextAt)).toISOString(), fastUntil: fastUntil > clock ? new Date(fastUntil).toISOString() : null,
+  }
+}
+
+/** Fights won per week towards the weekly bounty, and when each bounty was met. */
+export function arenaBounties(claims: readonly ArenaClaim[]): { wins: Map<string, number>; met: { week: string; at: string }[] } {
+  const wins = new Map<string, number>()
+  const met: { week: string; at: string }[] = []
+  for (const c of [...claims].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
+    const week = weekStart(c.date ?? dateOf(c.at))
+    const target = rulesFor(week).arenaBounty?.wins
+    const before = wins.get(week) ?? 0
+    wins.set(week, before + c.wins)
+    if (target && before < target && before + c.wins >= target) met.push({ week, at: c.at })
+  }
+  return { wins, met }
 }
 
 /** The next boss stage at or after `stage`. */

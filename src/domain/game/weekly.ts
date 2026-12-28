@@ -7,7 +7,9 @@ import type { Ruleset } from './rules'
  *  starts and never asks a non-climber to climb. */
 
 export type WeekCounter = 'sessions' | 'dailyQuests' | 'disciplines' | 'restDays' | 'clears' | 'stepDays' | 'prs' | 'cardioMinutes' | 'hardClimbAttempts'
+  | 'plannedDays' | 'coreSets' | 'muscleGroups' | 'newSends' | 'climbGrades'
 export type WeeklyQuestKey = 'w_sessions' | 'w_daily' | 'w_variety' | 'w_rest' | 'w_clears' | 'w_steps' | 'w_pr' | 'w_cardio' | 'w_climb' | 'w_beat'
+  | 'w_plan' | 'w_core' | 'w_balance' | 'w_newsends' | 'w_grades'
 
 export interface WeekContext {
   week: string
@@ -22,6 +24,8 @@ export interface WeekContext {
    *  on daily quests are only drawn for someone who actually does them). */
   previousDailyQuests?: number
   previousStepDays?: number
+  /** Training days in the plan in force when the week starts. */
+  plannedDays?: number
 }
 
 export interface AssignedQuest { key: WeeklyQuestKey; counter: WeekCounter; target: number; label: string }
@@ -37,6 +41,8 @@ interface Def {
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+
+const pool2 = (c: WeekContext) => (c.rules.weekly.pool ?? 1) >= 2
 
 const FIXED: Def = { key: 'w_sessions', counter: 'sessions', target: c => c.sessionGoal, label: t => `Complete ${t} session${t === 1 ? '' : 's'}` }
 
@@ -58,6 +64,13 @@ const POOL: readonly Def[] = [
     // Only for someone already averaging at least their goal: a stretch, not a guilt trip.
     eligible: c => !c.rules.weekly.adaptive && c.previousSessions.length === 4 && avg(c.previousSessions) >= c.sessionGoal,
   },
+  // Pool 2: ways to round a week out inside the sessions you were going to do, never extra ones.
+  // One planned day may slip.
+  { key: 'w_plan', counter: 'plannedDays', target: c => Math.max(2, (c.plannedDays ?? 0) - 1), label: t => `Train on ${t} of your planned days`, eligible: c => pool2(c) && (c.plannedDays ?? 0) >= 2 },
+  { key: 'w_core', counter: 'coreSets', target: () => 6, label: t => `Do ${t} sets for your core`, eligible: c => pool2(c) && c.recentDisciplines.has('strength') },
+  { key: 'w_balance', counter: 'muscleGroups', target: () => 5, label: () => 'Train chest, back, shoulders, legs and core', eligible: c => pool2(c) && c.recentDisciplines.has('strength') },
+  { key: 'w_newsends', counter: 'newSends', target: () => 5, label: t => `Send ${t} new boulder problems`, eligible: c => pool2(c) && c.recentDisciplines.has('climbing') },
+  { key: 'w_grades', counter: 'climbGrades', target: () => 4, label: t => `Send boulders at ${t} different grades`, eligible: c => pool2(c) && c.recentDisciplines.has('climbing') },
 ]
 
 export function assignWeeklyQuests(userId: string, c: WeekContext): AssignedQuest[] {

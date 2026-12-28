@@ -16,6 +16,8 @@ import { LevelUp } from './LevelUp'
 import { BagTab } from './BagTab'
 import { CharacterTab } from './CharacterTab'
 import { ChestRoll, ChestSummary } from './ChestRoll'
+import { usePrefs } from '../settings/usePrefs'
+import { GameOff } from './GameOff'
 import { GameErrorBoundary } from './GameErrorBoundary'
 import { QuestsTab } from './QuestsTab'
 import { ShopTab } from './ShopTab'
@@ -25,10 +27,11 @@ type Battle = { fights: ArenaFightLog[]; claim: ArenaClaim; hero: HeroCombat; le
 type Opened = { opened: OpenedChest; item: GearItem | undefined }
 
 export function HeroPage() {
+  const gameOn = usePrefs(s => s.gameEnabled)
   return (
     <AppShell title="Hero">
       <GameErrorBoundary>
-        <HeroContent />
+        {gameOn ? <HeroContent /> : <GameOff />}
       </GameErrorBoundary>
     </AppShell>
   )
@@ -165,6 +168,7 @@ function HeroContent() {
             <QuestsTab snapshot={snapshot} today={today} currentTargets={questTargetsFor(data.state.questTargetLog, today)} nextTargets={questTargetsFor(data.state.questTargetLog, addDays(today, 1))} busy={busy || !!data.gameTablesMissing}
               onToggle={(key, done) => { setError(null); toggle.mutate({ key, done, date: today }, { onError: e => setError(errorMessage(e)) }) }}
               onSaveTargets={t => run({ type: 'setQuestTargets', pushups: t.pushups, pullups: t.pullups, weeklySessions: t.weeklySessions, steps: t.steps })}
+              onBonus={(key, done) => run({ type: 'setBonusQuest', key, done })}
               onWager={stake => run({ type: 'placeWager', stake })} />
           ) : null}
           {tab === 'arena' ? (
