@@ -24,11 +24,12 @@ export function QuickSetPage() {
   const { user } = useAuth()
   const today = useToday()
   const unit = usePrefs((s) => s.weightUnit)
+  const gameOn = usePrefs((s) => s.gameEnabled)
   const { snapshot, data } = useGame(user?.id)
   const { data: sets = [] } = useQuickSets(user?.id, today)
   const remove = useRemoveQuickSet(user?.id)
   const [picked, setPicked] = useState<PickedExercise | null>(null)
-  const quests = (snapshot?.dailyQuests ?? []).filter((q) => q.key !== 'steps10k')
+  const quests = (gameOn ? snapshot?.dailyQuests ?? [] : []).filter((q) => q.key !== 'steps10k')
 
   return (
     <AppShell title="Quick set" onBack={() => (picked ? setPicked(null) : nav('/'))}>

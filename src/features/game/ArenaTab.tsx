@@ -6,6 +6,7 @@ import { ARENA, heroLook, isBossStage, monsterFor, nextBossStage, zoneFor, type 
 import { ArenaScene } from './BattleView'
 import { ItemIcon, ProgressBar, Stat } from './GameBits'
 import { Sprite } from './Sprite'
+import { formatWait, useCountdown } from './useCountdown'
 import { arenaOdds } from './arenaOdds'
 import type { PowerUp } from './heroSeen'
 import { heroSprite, monsterSprite } from './sprites'
@@ -35,6 +36,8 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
   const heroId = heroSprite(level)
   const odds = useMemo(() => arenaOdds(snapshot), [snapshot])
   const boss = odds.boss
+  const wait = useCountdown(a.nextEnergyAt)
+  const refill = a.refill
   const bossSprite = monsterSprite(boss.name)
 
   return (
@@ -63,7 +66,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
         </div>
         <ProgressBar fraction={a.energy / a.energyCap} barClassName="bg-[var(--game-enchant)]" label="Energy" />
         {a.energy < 1 ? (
-          <Button fullWidth disabled>No energy: go train</Button>
+          <Button fullWidth disabled>{wait ? `Next energy in ${wait}` : 'No energy: go train'}</Button>
         ) : (
           <div className="flex gap-2">
             <Button className="flex-1" variant="secondary" disabled={busy} onClick={() => onFight(1)}>Fight once</Button>
@@ -71,11 +74,24 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
           </div>
         )}
         <p className="text-xs text-muted">
-          1 energy per fight. Earned only by training: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}.
-          Losing to a boss, or twice in a row to anyone else, pushes you back one stage; a few wins there earn a rematch.
+          1 energy per fight. Training gives the most: +{e.perSession} per session, +{e.perQuest} per daily quest, banked up to {e.cap}.
+          {refill ? ` It also comes back with time, one every ${refill.everyHours} hours up to ${refill.upTo}${refill.fasterTimes > 1 ? `, or every ${formatWait(refill.everyHours / refill.fasterTimes * 3_600_000).replace(' h', ' hours')} for ${refill.fasterForHours / 24} days after a session` : ''}.` : ''}
+          {' '}Losing to a boss, or twice in a row to anyone else, pushes you back one stage; a few wins there earn a rematch.
         </p>
+        {wait && a.energy >= 1 ? <p className="text-sm text-text">Next energy in {wait}{a.fastUntil ? ' (faster since you trained)' : ''}.</p> : null}
         {a.energyDebt > 0 ? <p className="text-xs text-muted">You owe {a.energyDebt} energy: a quest or session that earned it was taken back after it was spent. New training pays it off first.</p> : null}
       </Card>
+
+      {a.bounty ? (
+        <Card className="space-y-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="font-semibold text-text">Weekly bounty</h3>
+            <span className="text-xs text-muted">{Math.min(a.bounty.wins, a.bounty.target)}/{a.bounty.target}</span>
+          </div>
+          <ProgressBar fraction={a.bounty.wins / a.bounty.target} label="Weekly bounty" />
+          <p className="text-sm text-text">{a.bounty.wins >= a.bounty.target ? 'Done: paid out. A new one starts on Monday.' : `Win ${a.bounty.target} fights this week for ${a.bounty.gp} GP and ${a.bounty.rerollTokens} reroll token${a.bounty.rerollTokens === 1 ? '' : 's'}.`}</p>
+        </Card>
+      ) : null}
 
       <ZoneMap stage={a.stage} maxStage={a.maxStage} progress={progress} heroId={heroId} />
 

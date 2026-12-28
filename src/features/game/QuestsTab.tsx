@@ -21,6 +21,7 @@ export interface QuestsTabProps {
   nextTargets: Targets
   onToggle: (key: DailyQuestKey, done: boolean) => void
   onSaveTargets: (t: Targets) => void
+  onBonus: (key: string, done: boolean) => void
   onWager: (stake: number) => void
   busy: boolean
 }
@@ -45,7 +46,7 @@ function fieldError(value: string, min: number, max: number): string | null {
 
 const chip = (active: boolean) => cn('min-h-11 rounded-full border px-3 text-sm', active ? 'border-accent font-semibold text-accent' : 'border-border text-muted')
 
-export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onToggle, onSaveTargets, onWager, busy }: QuestsTabProps) {
+export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onToggle, onSaveTargets, onBonus, onWager, busy }: QuestsTabProps) {
   const [editing, setEditing] = useState(false)
   // Quest just completed on this screen: plays a sparkle burst on it (presentation only).
   const [celebrate, setCelebrate] = useState<{ key: string; n: number } | null>(null)
@@ -60,7 +61,9 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
   const allDone = snapshot.dailyQuests.every(q => q.done)
   const clearRoll = snapshot.feed.find(e => e.kind === 'daily_clear' && localDateString(new Date(e.at)) === today) ?? null
   const changed = JSON.stringify([nextTargets.pushups, nextTargets.pullups, nextTargets.steps]) !== JSON.stringify([currentTargets.pushups, currentTargets.pullups, currentTargets.steps])
-  const { weeklyStreak } = snapshot
+  const { weeklyStreak, bonusQuest: bonus } = snapshot
+  const weekly = snapshot.weeklyQuests
+  const weeklyLeft = Math.max(0, weekly.length - snapshot.weeklySlack - weekly.filter(w => w.done).length)
   const xp = snapshot.rules.xp
   const errors = Object.fromEntries(FIELDS.map(f => [f.key, fieldError(draft[f.key], f.min, f.max)])) as Record<keyof Draft, string | null>
   const valid = Object.values(errors).every(e => e == null)
@@ -134,6 +137,27 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
         )}
       </Card>
 
+      {bonus ? (
+        <Card className="space-y-2">
+          <h3 className="font-semibold text-text">Bonus quest</h3>
+          <div className={cn('relative flex items-center gap-3 rounded-xl border p-3', bonus.done ? 'border-accent bg-bg' : 'border-border')}>
+            <div key={bonus.done ? 'done' : 'todo'} className={cn('relative shrink-0', bonus.done ? 'game-pop' : 'opacity-70 grayscale-[60%]')}>
+              <Sprite id={questIcon(bonus.key)} size={34} />
+              {celebrate?.key === bonus.key && bonus.done ? <Burst key={celebrate.n} /> : null}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className={cn('font-medium', bonus.done ? 'text-accent' : 'text-text')}>{bonus.done ? 'Done: ' : ''}{bonus.label}</p>
+              <p className="text-xs text-muted">{bonus.hint} · +{xp.quest} XP</p>
+            </div>
+            <Button size="sm" variant="secondary" disabled={busy} aria-label={`${bonus.done ? 'Undo' : 'Mark done'}: ${bonus.label}`}
+              onClick={() => { if (!bonus.done) { setCelebrate({ key: bonus.key, n: Date.now() }); playSfx('quest') } onBonus(bonus.key, !bonus.done) }}>
+              {bonus.done ? 'Undo' : 'Mark done'}
+            </Button>
+          </div>
+          <p className="text-xs text-muted">A different one every day, for rest days too. Skipping it costs nothing: it is not part of the daily clear.</p>
+        </Card>
+      ) : null}
+
       <Card className="space-y-3">
         <h3 className="font-semibold text-text">Weekly quests</h3>
         <ul className="space-y-3">
@@ -150,7 +174,7 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted">Each weekly quest gives +{xp.weeklyQuest} XP. Two of them change every Monday, picked from what you actually train. Clear all of them for a weekly chest (uncommon or better).</p>
+        <p className="text-xs text-muted">Each one gives +{xp.weeklyQuest} XP. The session goal is there every week; the rest change every Monday, picked from what you actually train. {snapshot.weeklySlack > 0 ? `Clear any ${weekly.length - snapshot.weeklySlack} of the ${weekly.length} for a weekly chest (uncommon or better)` : 'Clear all of them for a weekly chest (uncommon or better)'}{weeklyLeft === 0 ? ': done.' : `: ${weeklyLeft} to go.`}</p>
       </Card>
 
       <Card className="space-y-2">

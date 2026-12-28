@@ -6,6 +6,7 @@ import { useTraining } from '../../data/training'
 import { heroLook, sessionReward, type SessionReward } from '../../domain/game'
 import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
+import { usePrefs } from '../settings/usePrefs'
 import { NewBests } from '../progress/NewBest'
 import { Burst } from './Effects'
 import { ProgressBar } from './GameBits'
@@ -26,6 +27,7 @@ export function SessionRewards({ saved, doneTo }: { saved: SavedMark; doneTo: st
   const { user } = useAuth()
   const { snapshot, data, dataUpdatedAt, isFetching } = useGame(user?.id)
   const { training } = useTraining(user?.id)
+  const gameOn = usePrefs(s => s.gameEnabled)
   const [gaveUp, setGaveUp] = useState(false)
   useEffect(() => { const t = setTimeout(() => setGaveUp(true), GIVE_UP_MS); return () => clearTimeout(t) }, [])
 
@@ -33,15 +35,15 @@ export function SessionRewards({ saved, doneTo }: { saved: SavedMark; doneTo: st
   const reward = useMemo(() => (saved.before && after ? sessionReward(saved.before, after) : null), [saved.before, after])
   const bests = after && saved.sessionId ? training?.records.get(saved.sessionId) ?? [] : []
   const waiting = !!saved.before && !after && !gaveUp
-  const playable = !!after && !data?.gameTablesMissing
+  const playable = gameOn && !!after && !data?.gameTablesMissing
   const chests = playable ? after.unopenedChests.length : 0
   const energy = playable ? after.arena.energy : 0
 
   return (
     <div className="space-y-4">
-      {waiting ? <p className="py-6 text-center text-sm text-muted">Adding up your rewards…</p> : null}
+      {waiting ? <p className="py-6 text-center text-sm text-muted">{gameOn ? 'Adding up your rewards…' : 'Checking for new bests…'}</p> : null}
       <NewBests records={bests} />
-      {reward && after ? <RewardDetails reward={reward} gameStart={after.gameStart} /> : null}
+      {reward && after ? (gameOn ? <RewardDetails reward={reward} gameStart={after.gameStart} /> : <WeekProgress week={reward.week} />) : null}
       <div className="space-y-2">
         {chests > 0 ? <Button fullWidth onClick={() => nav('/hero?tab=bag')}>Open {chests === 1 ? 'your chest' : `${chests} chests`}</Button> : null}
         {energy > 0 ? <Button fullWidth variant={chests > 0 ? 'secondary' : 'primary'} onClick={() => nav('/hero?tab=arena')}>Battle ({energy} energy)</Button> : null}
@@ -100,18 +102,7 @@ function RewardDetails({ reward: r, gameStart }: { reward: SessionReward; gameSt
         <Tile icon={CURRENCY_ICON.gp} value={`+${Math.max(0, r.gp)}`} label="GP" on={r.gp > 0} />
       </div>
 
-      <div className="rounded-2xl border border-border bg-surface p-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className={cn('text-sm font-semibold', r.week.hitNow ? 'text-accent' : 'text-text')}>
-            {r.week.hitNow ? 'Weekly goal reached!' : r.week.done >= r.week.goal ? 'Weekly goal done' : `${r.week.goal - r.week.done} more this week for your goal`}
-          </p>
-          <div className="flex gap-1.5" role="img" aria-label={`${Math.min(r.week.done, r.week.goal)} of ${r.week.goal} sessions this week`}>
-            {Array.from({ length: r.week.goal }, (_, i) => (
-              <span key={i} className={cn('h-3 w-3 rounded-full border border-muted', i < r.week.done ? 'bg-accent' : 'bg-bg', i === r.week.done - 1 && 'game-pop')} />
-            ))}
-          </div>
-        </div>
-      </div>
+      <WeekProgress week={r.week} />
 
       {r.feats.length > 0 || r.quests.length > 0 ? (
         <ul className="space-y-1 rounded-2xl border border-border bg-surface p-3 text-sm">
@@ -120,6 +111,21 @@ function RewardDetails({ reward: r, gameStart }: { reward: SessionReward; gameSt
           {r.feats.length > 5 ? <li className="text-muted">and {r.feats.length - 5} more feat{r.feats.length === 6 ? '' : 's'}</li> : null}
         </ul>
       ) : null}
+    </div>
+  )
+}
+
+function WeekProgress({ week }: { week: SessionReward['week'] }) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface p-3">
+      <p className={cn('text-sm font-semibold', week.hitNow ? 'text-accent' : 'text-text')}>
+        {week.hitNow ? 'Weekly goal reached!' : week.done >= week.goal ? 'Weekly goal done' : `${week.goal - week.done} more this week for your goal`}
+      </p>
+      <div className="flex gap-1.5" role="img" aria-label={`${Math.min(week.done, week.goal)} of ${week.goal} sessions this week`}>
+        {Array.from({ length: week.goal }, (_, i) => (
+          <span key={i} className={cn('h-3 w-3 rounded-full border border-muted', i < week.done ? 'bg-accent' : 'bg-bg', i === week.done - 1 && 'game-pop')} />
+        ))}
+      </div>
     </div>
   )
 }

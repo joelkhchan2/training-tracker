@@ -24,6 +24,7 @@ export function OnboardingPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [enabled, setEnabled] = useState<string[]>(['strength'])
+  const [game, setGame] = useState(true)
 
   async function finish() {
     if (!user) return
@@ -33,9 +34,10 @@ export function OnboardingPage() {
     // after the next login's hydrate seed. This write also lands *before* onboarding_complete
     // flips true, so usePrefsSync (gated on onboarding_complete) can't race it — see Task 3/4.
     usePrefs.getState().setWeightUnit(unitsToWeightUnit(units))
+    usePrefs.getState().setGameEnabled(game)
     const {
       setTheme, setFontFamily, setFontScale, setWeightUnit,
-      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
+      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameEnabled, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
       ...ui_prefs
     } = usePrefs.getState()
     setSaving(true)
@@ -58,7 +60,7 @@ export function OnboardingPage() {
       <div className="space-y-3 text-center">
         <img src={`${import.meta.env.BASE_URL}game/sprites/hero-villager.png`} alt="" width={96} height={96} className="mx-auto" style={{ imageRendering: 'pixelated' }} />
         <h1 className="text-2xl font-bold">Set up your tracker</h1>
-        <p className="text-sm text-muted">Log your training. Every session makes your hero stronger.</p>
+        <p className="text-sm text-muted">Log your training and see what it adds up to.</p>
       </div>
       <Select label="Units" value={units} onChange={v => setUnits(v as 'lbs' | 'kg')} options={[{ value: 'lbs', label: 'Pounds (lb)' }, { value: 'kg', label: 'Kilograms (kg)' }]} />
       <fieldset className="space-y-2">
@@ -74,6 +76,13 @@ export function OnboardingPage() {
           </label>
         ))}
       </fieldset>
+      <label className="flex items-center gap-3 rounded-xl border border-border bg-surface p-4">
+        <input type="checkbox" className="h-5 w-5 accent-accent" checked={game} onChange={e => setGame(e.target.checked)} />
+        <span>
+          <span className="block font-medium">Play the game</span>
+          <span className="block text-sm text-muted">Training levels up a hero, with quests, gear and an arena. You can switch it on or off later in Settings.</span>
+        </span>
+      </label>
       {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <Button fullWidth onClick={finish} disabled={enabled.length === 0 || saving}>{saving ? 'Saving…' : 'Finish'}</Button>
     </main>

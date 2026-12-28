@@ -4,7 +4,7 @@ import type { Rarity } from './types'
  *
  *  The engine replays history every load, so editing a number in place would silently rewrite
  *  every past reward (levels could drop, earned chests could vanish). Instead:
- *    - NEVER edit an existing ruleset (game.test.ts pins RULESET_V1).
+ *    - NEVER edit a ruleset once its date has come (a test pins RULESET_V1).
  *    - To retune, append a new ruleset with a later `effectiveFrom` date. Events on or after that
  *      local date use it; everything before keeps the rules it was earned under.
  *  The level curve (levels.ts) is deliberately NOT versioned: it maps total XP to a level and is
@@ -67,6 +67,11 @@ export interface Ruleset {
      *  only for people who do nearly all of them, and no quest asks for more sessions than your
      *  goal (training more than planned should never be what a quest pays for). */
     adaptive?: boolean
+    /** Which quests can be drawn: quests of a later pool wait for the ruleset that names it. */
+    pool?: number
+    /** Quests that may be left undone and still earn the weekly chest. A little slack keeps people
+     *  going after a miss (Sharif & Shu, "emergency reserves"). */
+    clearSlack?: number
     clearChestFloor: Rarity
   }
   monthly: { weeksPerMonth: number; xp: number; gp: number; chestFloor: Rarity }
@@ -81,8 +86,21 @@ export interface Ruleset {
   freezeCap: number
   /** Minimum plausible values; anything outside is ignored by the game (typos never pay). */
   plausible: { maxWeight: number; maxReps: number; maxHoldSeconds: number; minBodyWeight: number; maxBodyWeight: number; maxGrade: number; maxKm: number; maxMinutes: number }
-  energy: { perSession: number; perQuest: number; cap: number }
+  energy: { perSession: number; perQuest: number; cap: number
+    /** Energy that comes back with time, up to `upTo`: far below the bank's cap, so training stays the
+     *  main source. A session makes it refill `fasterTimes` as fast for `fasterForHours`. */
+    refill?: EnergyRefill }
+  /** Training on a day you planned, and coming back within `bounceDays` of a planned day you missed
+   *  (the most effective nudge in a 61,000-person gym study). The two pay the same, so missing a
+   *  day on purpose never earns more. */
+  plan?: { xp: number; gp: number; bounceXp: number; bounceGp: number; bounceDays: number }
+  /** One extra recovery or habit quest a day. Never part of the daily clear. */
+  bonusQuest?: boolean
+  /** Arena fights to win in a week for a one-off reward (game currency only, never XP). */
+  arenaBounty?: { wins: number; gp: number; rerollTokens: number }
 }
+
+export interface EnergyRefill { everyHours: number; fasterTimes: number; fasterForHours: number; upTo: number }
 
 export const RULESET_V1: Ruleset = {
   id: 'v1',
@@ -116,21 +134,33 @@ export const RULESET_V1: Ruleset = {
   energy: { perSession: 10, perQuest: 2, cap: 50 },
 }
 
+/** Something to do between workouts: energy that also refills with time, planned training days and a
+ *  daily bonus quest. */
+export const RULESET_V1_1: Ruleset = {
+  ...RULESET_V1,
+  id: 'v1.1',
+  effectiveFrom: '2026-12-29',
+  energy: { ...RULESET_V1.energy, refill: { everyHours: 12, fasterTimes: 2, fasterForHours: 72, upTo: 8 } },
+  plan: { xp: 20, gp: 3, bounceXp: 20, bounceGp: 3, bounceDays: 3 },
+  bonusQuest: true,
+}
+
 /** After year-long simulations: quests people can reach, a wager that is a real bet and not 40% of all
  *  gold, and energy that gets spent. Starts on a Monday, so no week is judged by two rulesets. */
 export const RULESET_V2: Ruleset = {
-  ...RULESET_V1,
+  ...RULESET_V1_1,
   id: 'v2',
   effectiveFrom: '2027-01-04',
-  weekly: { ...RULESET_V1.weekly, hardClimbAttemptsGoal: 10, adaptive: true },
+  weekly: { ...RULESET_V1.weekly, hardClimbAttemptsGoal: 10, adaptive: true, pool: 2, rotating: 3, clearSlack: 1 },
   wager: { maxStake: 50, payoutMultiplier: 2, minSessionsLeft: 2 },
-  energy: { perSession: 6, perQuest: 1, cap: 30 },
+  energy: { perSession: 6, perQuest: 1, cap: 30, refill: RULESET_V1_1.energy.refill },
+  arenaBounty: { wins: 20, gp: 25, rerollTokens: 1 },
 }
 
 /** Working sets that make a day's quick sets count as a session. Not versioned: changing it re-scores the past. */
 export const QUICK_SESSION_MIN_SETS = 5
 
-export const RULESETS: readonly Ruleset[] = [RULESET_V1, RULESET_V2]
+export const RULESETS: readonly Ruleset[] = [RULESET_V1, RULESET_V1_1, RULESET_V2]
 
 /** The ruleset in force on a local date (latest effectiveFrom <= date). */
 export function rulesFor(date: string): Ruleset {

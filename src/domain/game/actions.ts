@@ -6,7 +6,9 @@ import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
 import type { GameSnapshot } from './engine'
 import { UNIQUES } from './loot'
-import { emptyGameState, questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity } from './types'
+import { emptyGameState, questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity, type TrainingPlan } from './types'
+import { bonusQuestDef } from './bonus'
+import { cleanPlan } from './events'
 
 export class GameActionError extends Error {}
 
@@ -26,7 +28,9 @@ export type GameAction =
   | { type: 'rerollShop'; payWith: 'token' | 'gp' }
   | { type: 'enchant'; itemId: string }
   | { type: 'reforge'; itemId: string }
-  | { type: 'setQuestTargets'; pushups?: QuestTarget; pullups?: QuestTarget; weeklySessions?: number; steps?: number }
+  | { type: 'setQuestTargets'; pushups?: QuestTarget; pullups?: QuestTarget; weeklySessions?: number; steps?: number; plan?: TrainingPlan }
+  /** Marks today's bonus quest done, or not done. */
+  | { type: 'setBonusQuest'; key: string; done: boolean }
   /** Stake GP on hitting this week's session goal (before it is hit). */
   | { type: 'placeWager'; stake: number }
   /** Fight up to `count` times (default: all energy). */
@@ -180,16 +184,29 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       if (action.pushups && JSON.stringify(action.pushups) !== JSON.stringify(current.pushups)) daily.pushups = action.pushups
       if (action.pullups && JSON.stringify(action.pullups) !== JSON.stringify(current.pullups)) daily.pullups = action.pullups
       if (action.steps != null && action.steps !== current.steps) daily.steps = action.steps
+      if (action.plan) {
+        const plan = cleanPlan(action.plan)
+        if (!plan) throw new GameActionError('Pick the days you plan to train.')
+        // Like the other goals a change starts tomorrow, except the very first plan: nothing today was
+        // judged by another one.
+        const first = !state.questTargetLog.some(e => e.plan)
+        if (JSON.stringify(plan) !== JSON.stringify(current.plan ?? { days: [], backup: null })) {
+          if (first) state = { ...state, questTargetLog: mergeEntry(state.questTargetLog, { from: today, plan }) }
+          else daily.plan = plan
+        }
+      }
       const entries: QuestTargetEntry[] = []
       if (Object.keys(daily).length > 1) entries.push(daily)
       if (action.weeklySessions != null && action.weeklySessions !== questTargetsFor(state.questTargetLog, nextMonday).weeklySessions) entries.push({ from: nextMonday, weeklySessions: action.weeklySessions })
       if (entries.length === 0) return state
       let log = state.questTargetLog
-      for (const e of entries) {
-        const prev = log.find(x => x.from === e.from)
-        log = [...log.filter(x => x.from !== e.from), { ...prev, ...e }]
-      }
+      for (const e of entries) log = mergeEntry(log, e)
       return { ...state, questTargetLog: log }
+    }
+    case 'setBonusQuest': {
+      if (!rulesFor(today).bonusQuest || !bonusQuestDef(action.key)) throw new GameActionError('That quest is not available.')
+      if ((state.bonus[today]?.done ?? false) === action.done) return state
+      return { ...state, bonus: { ...state.bonus, [today]: { key: action.key, at: now, done: action.done } } }
     }
     case 'placeWager': {
       const week = weekStart(today)
@@ -208,12 +225,17 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       return { ...emptyGameState(), questTargetLog: state.questTargetLog, gameStart: today }
     }
     case 'arenaFight': {
-      if (snapshot.arena.energy < 1) throw new GameActionError('No energy. Train or finish a daily quest to earn more.')
+      if (snapshot.arena.energy < 1) throw new GameActionError('No energy yet. It comes back with time, and faster after you train.')
       const count = action.count === undefined ? snapshot.arena.energy : clamp(Math.floor(action.count), 1, snapshot.arena.energy)
       const run = runArena({ userId, arena: state.arena, hero: snapshot.arena.hero, energy: count, at: now })
-      return { ...state, arena: applyArenaRun(state.arena, run) }
+      return { ...state, arena: applyArenaRun(state.arena, { ...run, claim: { ...run.claim, date: today } }) }
     }
   }
+}
+
+function mergeEntry(log: QuestTargetEntry[], e: QuestTargetEntry): QuestTargetEntry[] {
+  const prev = log.find(x => x.from === e.from)
+  return [...log.filter(x => x.from !== e.from), { ...prev, ...e }]
 }
 
 function openOne(state: GameState, chest: GameSnapshot['unopenedChests'][number], ctx: ActionContext): GameState {

@@ -53,6 +53,9 @@ function family(
 /** Local release date of the additions of December 2026 (see `since`). */
 const DEC_2026 = { since: '2026-12-28' }
 
+/** Training days, bonus quests and bounties. */
+const PLAN_2026 = { since: '2026-12-29' }
+
 /** Roman numeral of i + 1. */
 export function roman(i: number): string {
   let n = i + 1, out = ''
@@ -110,10 +113,25 @@ for (const [group, title] of [['Chest', 'Chest Builder'], ['Back', 'Back Builder
 family('Strength', 'weeks.fullBody', [[1, 'common', 'Nothing Left Out'], [10, 'uncommon'], [26, 'rare'], [52, 'epic']],
   ({ i }) => `Balanced ${roman(i)}`, t => `Train chest, back, shoulders, legs and core in the same week${t === 1 ? '' : `, ${t} times`}.`, DEC_2026)
 
+// Weeks at your goal add up and are never lost, unlike a streak. The steps sit where the evidence puts the
+// hard part: about 6 weeks to build a gym habit, half of all streaks broken by week 6, half a year to settle.
+family('Consistency', 'weeks.goalMet', [[1, 'common', 'On Target'], [6, 'uncommon', 'Past the Drop-off'], [12, 'uncommon'], [26, 'rare', 'Second Nature'], [52, 'epic']],
+  ({ t }) => `${t} Good Weeks`, t => `Reach your weekly session goal in ${t} week${t === 1 ? '' : 's'}. Missed weeks never take any away.`, PLAN_2026)
+family('Consistency', 'plan.daysKept', [[1, 'common', 'Said and Done'], [10, 'common'], [50, 'uncommon'], [150, 'rare'], [400, 'epic']],
+  ({ i }) => `On Schedule ${roman(i)}`, t => `Train on ${t === 1 ? 'a day' : `${t} days`} you planned.`, PLAN_2026)
+family('Consistency', 'plan.fullWeeks', [[1, 'common', 'To the Letter'], [10, 'uncommon'], [26, 'rare'], [52, 'epic']],
+  ({ i }) => `To the Letter ${roman(i)}`, t => `Train on every planned day of the week${t === 1 ? '' : `, ${t} times`}.`, PLAN_2026)
+family('Consistency', 'plan.bounceBacks', [[1, 'common', 'Bounce Back'], [10, 'uncommon'], [30, 'rare']],
+  ({ i }) => `Bounce Back ${roman(i)}`, t => `Train within 3 days of a planned day you missed${t === 1 ? '' : `, ${t} times`}.`, PLAN_2026)
+family('Consistency', 'days.weekdays', [[7, 'uncommon', 'Any Day Works']], () => '', () => 'Train on each day of the week at least once.', PLAN_2026)
+
 family('Consistency', 'comebacks', [[1, 'common', 'Welcome Back'], [5, 'uncommon', 'Never Out for Long']], () => '', t => `Return to training after a week or more away${t === 1 ? '' : `, ${t} times`}.`)
 family('Consistency', 'streak.repairs', [[1, 'uncommon', 'Comeback Kid'], [5, 'rare', 'Unbreakable']], () => '', t => `Repair a broken weekly streak${t === 1 ? '' : ` ${t} times`}.`)
 family('Consistency', 'monthly.completed', [[1, 'uncommon', 'Month Conquered'], [6, 'rare', 'Half a Year of Months'], [12, 'epic', 'Twelve for Twelve']], () => '', t => `Complete the monthly session challenge ${t} time${t === 1 ? '' : 's'}.`)
 family('Quests', 'wagers.won', [[1, 'common', 'Put Your Money Where Your Squat Is'], [10, 'uncommon', 'High Roller'], [25, 'rare', 'House Always Loses']], () => '', t => `Win ${t} weekly wager${t === 1 ? '' : 's'}.`)
+
+family('Strength', 'exercises.distinct', [[10, 'common'], [25, 'uncommon'], [50, 'rare'], [100, 'epic']],
+  ({ i }) => `Toolbox ${roman(i)}`, t => `Log ${t} different exercises.`, PLAN_2026)
 
 // ---------------- Bodyweight
 const BW_LABEL = { pushups: 'Push-ups', pullups: 'Pull-ups', chinups: 'Chin-ups', dips: 'Dips' } as const
@@ -153,6 +171,8 @@ family('Climbing', 'climb.sends', [[10, 'common'], [50, 'uncommon'], [100, 'unco
 family('Climbing', 'climb.attempts', [[100, 'common'], [500, 'uncommon'], [1000, 'rare'], [5000, 'epic']], ({ i }) => `Try Hard ${roman(i)}`, t => `${fmt(t)} total attempts.`)
 family('Climbing', 'climb.newSends', [[25, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `New Ground ${roman(i)}`, t => `${t} sends on new problems (repeats excluded).`)
 family('Climbing', 'climb.sessionSends', [[10, 'uncommon'], [20, 'rare'], [30, 'epic']], ({ t }) => `${t}-Send Session`, t => `${t} sends in a single session.`)
+family('Climbing', 'climb.sessionNew', [[3, 'common'], [6, 'uncommon'], [10, 'rare'], [15, 'epic']], ({ t }) => `${t} Fresh Sends`, t => `Send ${t} new problems in one session.`, PLAN_2026)
+family('Climbing', 'climb.sessionGrades', [[3, 'common'], [5, 'uncommon'], [7, 'rare']], ({ t }) => `${t}-Grade Pyramid`, t => `Send boulders at ${t} different grades in one session.`, PLAN_2026)
 family('Climbing', 'climb.hardAttempts', [[50, 'uncommon'], [200, 'rare'], [500, 'epic']], ({ i }) => `Projector ${roman(i)}`, t => `${t} attempts at or above your max grade at the time.`)
 
 family('Climbing', 'climb.flashes', [[5, 'common'], [25, 'uncommon'], [100, 'rare'], [250, 'epic']],
@@ -193,6 +213,8 @@ family('Quests', 'quests.completed', [[1, 'common', 'Quest Accepted'], [50, 'unc
 family('Quests', 'quests.dailyClears', [[1, 'common', 'Daily Clear'], [7, 'common'], [30, 'uncommon'], [100, 'rare'], [365, 'legendary']], ({ i }) => `Completionist ${roman(i)}`, t => `Clear all daily quests on ${t} day${t === 1 ? '' : 's'}.`)
 family('Quests', 'quests.dailyClearStreak', [[3, 'common'], [7, 'uncommon'], [30, 'rare'], [100, 'epic'], [365, 'legendary']], ({ t }) => `${t}-Day Clear Streak`, t => `Clear all daily quests ${t} days in a row.`)
 family('Quests', 'weekly.questsCompleted', [[3, 'common'], [30, 'uncommon'], [100, 'rare']], ({ i }) => `Weekly Warrior ${roman(i)}`, t => `Complete ${t} weekly quests.`)
+family('Quests', 'quests.bonus', [[1, 'common', 'Extra Mile'], [10, 'common'], [30, 'uncommon'], [100, 'rare'], [250, 'epic']], ({ i }) => `Extra Mile ${roman(i)}`, t => `Complete ${t} daily bonus quest${t === 1 ? '' : 's'}.`, PLAN_2026)
+family('Quests', 'weekly.clears', [[1, 'common', 'Clean Sweep'], [10, 'uncommon'], [26, 'rare'], [52, 'epic']], ({ i }) => `Clean Sweep ${roman(i)}`, t => `Earn ${t} weekly chest${t === 1 ? '' : 's'}.`, PLAN_2026)
 family('Quests', 'quests.critDays', [[1, 'uncommon', 'Natural 20'], [10, 'rare', 'Blessed by the Dice']], () => '', t => `Roll a natural 20 on a daily clear ${t} time${t === 1 ? '' : 's'}.`)
 
 // ---------------- Character (meta)
@@ -215,6 +237,8 @@ family('Arena', 'arena.maxStage', [[5, 'common', 'First Blood'], [10, 'common'],
 family('Arena', 'arena.bosses', [[1, 'uncommon', 'Giant Slayer'], [5, 'rare'], [10, 'epic'], [20, 'legendary']], ({ i }) => `Boss Hunter ${roman(i)}`, t => `Defeat ${t} arena boss${t === 1 ? '' : 'es'}.`, { meta: true })
 family('Arena', 'arena.wins', [[10, 'common'], [100, 'uncommon'], [500, 'rare'], [2000, 'epic']], ({ i }) => `Gladiator ${roman(i)}`, t => `Win ${t} arena fights.`, { meta: true })
 
+family('Arena', 'arena.bounties', [[1, 'common', 'Bounty Hunter'], [10, 'uncommon'], [26, 'rare'], [52, 'epic']], ({ i }) => `Bounty Hunter ${roman(i)}`, t => `Complete ${t} weekly arena bount${t === 1 ? 'y' : 'ies'}.`, { ...PLAN_2026, meta: true })
+
 // ---------------- Secret
 const SECRETS: [string, string, string, Rarity][] = [
   ['special.christmas', 'Festive Gains', 'Train on December 25.', 'rare'],
@@ -224,6 +248,9 @@ const SECRETS: [string, string, string, Rarity][] = [
   ['special.friday13', 'Unlucky? Never', 'Train on a Friday the 13th.', 'rare'],
 ]
 for (const [metric, name, desc, rarity] of SECRETS) defs.push({ key: `${metric}:1`, name, desc, category: 'Secret', rarity, metric, threshold: 1, hidden: true })
+for (const [metric, name, desc] of [
+  ['special.valentine', 'Self Love', 'Train on February 14.'], ['special.piday', 'Slice of Strength', 'Train on March 14.'], ['special.maythe4th', 'Use the Force', 'Train on May 4.'],
+]) defs.push({ key: `${metric}:1`, name, desc, category: 'Secret', rarity: 'uncommon', metric, threshold: 1, hidden: true, ...PLAN_2026 })
 
 // ---------------- Steps past the last authored one
 /** Totals keep growing on the 1, 2.5, 5, 10 scale; the rest climb by a fixed amount. */
@@ -233,6 +260,7 @@ function nextNice(n: number): number {
 }
 const GROW_STEPS = 12
 const LINEAR: Record<string, number> = {
+  'weeks.goalMet': 52, 'climb.sessionNew': 5,
   'weekly.streak': 52, 'monthly.completed': 12, 'steps.streak10k': 100, 'quests.dailyClearStreak': 365, level: 25, 'arena.maxStage': 100, 'arena.bosses': 10,
   'lift.max.bench': 45, 'lift.max.squat': 90, 'lift.max.deadlift': 90, 'lift.max.ohp': 45, 'pullup.addedMax': 45, 'dips.addedMax': 45, 'hang.addedMax': 25, 'total.big3': 250,
   'set.maxReps.pushups': 25, 'set.maxReps.pullups': 5, 'set.maxReps.chinups': 5, 'set.maxReps.dips': 10, 'set.maxReps.legraises': 10, 'set.maxReps.toestobar': 5,
@@ -240,14 +268,14 @@ const LINEAR: Record<string, number> = {
   'run.longestKm': 10, 'row.longestKm': 10, 'bike.longestKm': 50, 'swim.longestKm': 2, 'hike.longestKm': 10, 'session.tonnage': 20000,
 }
 /** Ladders with a natural end: levels, grades, one-offs. */
-const ENDS = /^(tier\.|special\.|climb\.max|cardio\.classes|session\.maxSets|loot\.epic|loot\.critFail|items\.fullSet)/
+const ENDS = /^(tier\.|special\.|climb\.max|cardio\.classes|days\.weekdays|climb\.sessionGrades|session\.maxSets|loot\.epic|loot\.critFail|items\.fullSet)/
 for (const [metric, f] of families) {
   if (ENDS.test(metric)) continue
   let t = f.last.threshold
   for (let k = 0; k < GROW_STEPS; k++) {
     t = LINEAR[metric] ? Number((t + LINEAR[metric]).toFixed(4)) : nextNice(t)
     const i = f.count + k
-    defs.push({ ...f.last, key: `${metric}:${t}`, name: f.name({ t, i }) || `${f.last.name} ${roman(k + 1)}`, desc: f.desc(t), threshold: t, ...DEC_2026, grown: true })
+    defs.push({ ...f.last, key: `${metric}:${t}`, name: f.name({ t, i }) || `${f.last.name} ${roman(k + 1)}`, desc: f.desc(t), threshold: t, since: f.last.since ?? DEC_2026.since, grown: true })
   }
 }
 

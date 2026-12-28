@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { emptyGameState } from '../domain/game'
 import { isMissingTable, sessionEventTime, todayLocal } from './game'
 
 describe('game data helpers', () => {
@@ -37,5 +41,27 @@ describe('fetchAll', () => {
     const out = await fetchAll<number>(async () => { n++; return { data: [1, 2], error: null, count: 2 } })
     expect(out).toEqual([1, 2])
     expect(n).toBe(1)
+  })
+})
+
+describe('useGame', () => {
+  it('gives the next energy when it is due, with no reload and no other change', async () => {
+    vi.useFakeTimers({ now: new Date('2027-02-01T00:30:00.000Z') })
+    const { useGame } = await import('./game')
+    const claims = [{ at: '2027-02-01T00:00:00.000Z', date: '2027-01-31', fights: 8, fromFight: 0, wins: 8, losses: 0, gp: 0, stageBefore: 1, stageAfter: 1, progressAfter: 0, bosses: [] }]
+    const state = { ...emptyGameState(), gameStart: '2026-12-26', arena: { stage: 1, progress: 0, fights: 8, maxStage: 1, claims } }
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
+    client.setQueryData(['game', 'u'], { userId: 'u', sessions: [], sets: [], climbs: [], cardio: [], seededPrs: [], checkins: [], questCompletions: [], events: [], eventsCursor: null, gameTablesMissing: false, state })
+    const { result, unmount } = renderHook(() => useGame('u'), { wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children) })
+    const energy = () => result.current.snapshot?.arena.energy
+    expect([energy(), result.current.snapshot?.arena.nextEnergyAt]).toEqual([0, '2027-02-01T12:00:00.000Z'])
+    act(() => { vi.advanceTimersByTime(11 * 3_600_000) })
+    expect(energy()).toBe(0)
+    act(() => { vi.advanceTimersByTime(3_600_000) })
+    expect(energy()).toBe(1)
+    act(() => { vi.advanceTimersByTime(12 * 3_600_000) })
+    expect(energy()).toBe(2)
+    unmount()
+    vi.useRealTimers()
   })
 })

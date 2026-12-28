@@ -52,7 +52,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
       {
         theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
         weightUnit: 'kg',
-        weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
+        weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
         autoFillSetsByExercise: { 'Front Lever': false },
         exerciseNotes: { 'Front Lever': 'tuck' },
         homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
@@ -63,7 +63,7 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
     expect(p).toEqual({
       theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
       weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
+      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { 'Front Lever': false },
       exerciseNotes: { 'Front Lever': 'tuck' },
       homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
@@ -125,7 +125,7 @@ describe('coercePrefs (extracted from readPrefs)', () => {
   it('round-trips a full valid blob unchanged', () => {
     const full: Prefs = {
       theme: 'ember', fontFamily: 'inter', fontScale: 1.2, weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameSounds: true, autoFillSets: false,
+      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { Squat: false, 'Bench Press': true },
       exerciseNotes: { Squat: '3s pause' },
       homeWorkout: [{ exerciseName: 'Dips', kind: 'bodyweight', sets: 4 }],

@@ -1,7 +1,7 @@
 import { hashString } from './rng'
 import {
   emptyGameState,
-  type ArenaClaim, type EquipEvent, type GameState, type GearItem, type OpenedChest, type Purchase, type QuestTargetEntry, type Sale, type TokenUse, type Wager,
+  type ArenaClaim, type EquipEvent, type GameState, type GearItem, type OpenedChest, type Purchase, type QuestTargetEntry, type Sale, type TokenUse, type TrainingPlan, type Wager,
 } from './types'
 
 /** The game document is persisted as an append-only event log (game_events), never rewritten.
@@ -18,6 +18,7 @@ export type GameDelta =
   | { t: 'targets'; entry: QuestTargetEntry }
   | { t: 'arena'; claim: ArenaClaim }
   | { t: 'wager'; wager: Wager }
+  | { t: 'bonus'; date: string; key: string; at: string; done: boolean }
   /** Starts a new game from a local date: earlier game state is left behind (settings stay). */
   | { t: 'newGame'; start: string }
 
@@ -36,6 +37,16 @@ const GEAR_SLOTS = new Set(['head', 'chest', 'hands', 'legs', 'feet', 'trinket']
 const EQUIP_SLOT_SET = new Set(['head', 'chest', 'hands', 'legs', 'feet', 'trinket1', 'trinket2'])
 const STATS = new Set(['xp_strength', 'xp_climbing', 'xp_cardio', 'xp_quest', 'xp_all', 'gp', 'luck', 'shop_discount'])
 const PURCHASE_KINDS = new Set(['gear', 'reroll_token', 'enchant_scroll', 'streak_freeze', 'chest', 'shop_reroll'])
+
+const isDate = (x: unknown): x is string => isStr(x) && /^\d{4}-\d{2}-\d{2}$/.test(x)
+
+/** Weekdays 0-6, each once, in order; a backup day that is also a training day is no backup. */
+export function cleanPlan(x: unknown): TrainingPlan | null {
+  if (!isObj(x) || !Array.isArray(x.days)) return null
+  const day = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 6
+  const days = [...new Set(x.days.filter(day) as number[])].sort((a, b) => a - b)
+  return { days, backup: day(x.backup) && !days.includes(x.backup as number) ? x.backup as number : null }
+}
 
 function affix(x: unknown): GearItem['affixes'][number] | null {
   if (!isObj(x) || !STATS.has(x.stat as string)) return null
@@ -124,6 +135,7 @@ export function cleanDelta(d: unknown): GameDelta | null {
       const pl = tgt(e.pullups); if (pl) entry.pullups = pl
       const ws = num(e.weeklySessions, 1, 7); if (ws != null) entry.weeklySessions = ws
       const st = num(e.steps, 1000, 50_000); if (st != null) entry.steps = st
+      const plan = cleanPlan(e.plan); if (plan) entry.plan = plan
       return { t: 'targets', entry }
     }
     case 'arena': {
@@ -134,9 +146,10 @@ export function cleanDelta(d: unknown): GameDelta | null {
       const stageBefore = num(c.stageBefore, 1), stageAfter = num(c.stageAfter, 1), progressAfter = n('progressAfter', 100)
       if ([fights, fromFight, wins, losses, gp, stageBefore, stageAfter, progressAfter].some(v => v == null)) return null
       const bosses = Array.isArray(c.bosses) ? c.bosses.filter(b => num(b, 1) != null) as number[] : []
-      return { t: 'arena', claim: { at: c.at, fights: fights!, fromFight: fromFight!, wins: wins!, losses: losses!, gp: gp!, stageBefore: stageBefore!, stageAfter: stageAfter!, progressAfter: progressAfter!, bosses, hero: isObj(c.hero) ? c.hero as ArenaClaim['hero'] : undefined } }
+      return { t: 'arena', claim: { at: c.at, fights: fights!, fromFight: fromFight!, wins: wins!, losses: losses!, gp: gp!, stageBefore: stageBefore!, stageAfter: stageAfter!, progressAfter: progressAfter!, bosses, date: isDate(c.date) ? c.date : undefined, hero: isObj(c.hero) ? c.hero as ArenaClaim['hero'] : undefined } }
     }
-    case 'newGame': return isStr(d.start) && /^\d{4}-\d{2}-\d{2}$/.test(d.start) ? { t: 'newGame', start: d.start } : null
+    case 'bonus': return isDate(d.date) && isStr(d.key) && isStr(d.at) ? { t: 'bonus', date: d.date, key: d.key, at: d.at, done: d.done === true } : null
+    case 'newGame': return isDate(d.start) ? { t: 'newGame', start: d.start } : null
     case 'wager': {
       const w = d.wager
       const stake = isObj(w) ? num(w.stake, 1, 1e5) : null
@@ -153,6 +166,7 @@ export function cleanDelta(d: unknown): GameDelta | null {
  *   - arena claims form a chain: a claim is kept only if it starts where the previous one ended
  *     (fromFight), so the same energy cannot be spent twice;
  *   - shop purchases of the same day/roll are merged (bought slots union);
+ *   - the daily bonus quest: last wins, so it can be undone;
  *   - item upserts: last wins (a sold item stays sold). */
 export function foldEvents(events: readonly GameEvent[]): GameState {
   const s = emptyGameState()
@@ -193,6 +207,7 @@ export function foldEvents(events: readonly GameEvent[]): GameState {
           s.arena = { stage: d.claim.stageAfter, progress: d.claim.progressAfter, fights: s.arena.fights + d.claim.fights, maxStage: Math.max(s.arena.maxStage, d.claim.stageAfter), claims: [...s.arena.claims, d.claim] }
         }
         break
+      case 'bonus': s.bonus[d.date] = { key: d.key, at: d.at, done: d.done }; break
       case 'wager': if (!s.wagers.some(w => w.week === d.wager.week)) s.wagers.push(d.wager); break
     }
   }
@@ -215,6 +230,7 @@ export function diffState(before: GameState, after: GameState): GameDelta[] {
   for (const entry of after.questTargetLog) if (!prevTargets.has(JSON.stringify(entry))) out.push({ t: 'targets', entry })
   for (const claim of after.arena.claims.slice(before.arena.claims.length)) out.push({ t: 'arena', claim })
   for (const wager of after.wagers.slice(before.wagers.length)) out.push({ t: 'wager', wager })
+  for (const [date, b] of Object.entries(after.bonus)) if (JSON.stringify(b) !== JSON.stringify(before.bonus[date])) out.push({ t: 'bonus', date, ...b })
   if (after.gameStart && after.gameStart !== before.gameStart) out.push({ t: 'newGame', start: after.gameStart })
   return out
 }

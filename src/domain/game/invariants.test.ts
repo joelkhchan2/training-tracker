@@ -43,7 +43,8 @@ function richInput(): GameInput {
   })
   climbs.push({ sessionId: 'cl7', grade: 'V17', count: 1, attempts: 1, repeatCount: 0, repeatAttempts: 0 })
   // Streak repair: hit the goal (3) in the week of Jan 3, miss Jan 10, then goal + 1 (4) from Jan 17.
-  for (const d of ['2028-01-03', '2028-01-04', '2028-01-05', '2028-01-17', '2028-01-18', '2028-01-19', '2028-01-20']) {
+  // The same early on (before any streak freeze can cover the miss), and one-off dates.
+  for (const d of ['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-17', '2027-05-18', '2027-05-19', '2027-05-20', '2028-02-14', '2027-03-14', '2028-01-03', '2028-01-04', '2028-01-05', '2028-01-17', '2028-01-18', '2028-01-19', '2028-01-20']) {
     sessions.push(sess(`r${d}`, d, 'strength'))
     sets.push(set(`r${d}`, 'Squat', 135, 5))
   }
@@ -61,7 +62,7 @@ function richInput(): GameInput {
   const questCompletions = ['2028-03-06', '2028-03-07', '2028-03-08'].flatMap(date => ['pushups', 'pullups'].map(questKey => ({ date, questKey, at: `${date}T20:00:00.000Z` })))
   return {
     userId: 'u', sessions, sets, climbs, cardio, checkins, questCompletions,
-    state: { ...emptyGameState(), wagers: [{ week: '2028-01-17', stake: 10, at: '2028-01-17T00:00:00.000Z', date: '2028-01-17' }] },
+    state: { ...emptyGameState(), questTargetLog: [{ from: '2028-01-01', plan: { days: [0, 2], backup: 5 } }], bonus: { '2028-03-06': { key: 'b_walk', at: '2028-03-06T21:00:00.000Z', done: true } }, wagers: [{ week: '2028-01-17', stake: 10, at: '2028-01-17T00:00:00.000Z', date: '2028-01-17' }] },
     seededPrs: [{ exerciseName: 'Squat', kind: 'e1rm', value: 365, weight: 365, reps: 1, date: '2024-11-26' }],
     today: '2028-03-12', now: '2028-03-12T12:00:00.000Z',
   }

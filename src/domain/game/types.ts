@@ -75,7 +75,12 @@ export interface QuestTargetEntry {
   weeklySessions?: number
   /** Self-set daily step goal (defaults to the ruleset's). */
   steps?: number
+  /** Weekdays you plan to train, chosen in the app. */
+  plan?: TrainingPlan
 }
+
+/** Weekdays (0 = Monday) you plan to train, and the day you fall back on after missing one. */
+export interface TrainingPlan { days: number[]; backup: number | null }
 
 /** GP staked on hitting a week's session goal; paid out (x multiplier) when the goal is hit. */
 export interface Wager { week: string; stake: number; at: string; /** Local date placed. */ date: string }
@@ -94,6 +99,8 @@ export interface ArenaClaim {
   progressAfter: number
   /** Boss stages cleared for the first time in this claim. */
   bosses: number[]
+  /** Local date of the claim (absent on claims from before December 2026). */
+  date?: string
   /** Hero stats used, so the claim can be replayed and audited. */
   hero?: { hp: number; atk: number; crit: number; dodge: number }
 }
@@ -113,12 +120,14 @@ export interface GameState {
   questTargetLog: QuestTargetEntry[]
   arena: ArenaState
   wagers: Wager[]
+  /** Daily bonus quest by local date. `done` is false after an undo. */
+  bonus: Record<string, { key: string; at: string; done: boolean }>
   /** Local date the current game started ("New game"), or null for a game that counts all
    *  history. Everything before it earns nothing; inventory, chests and the arena reset. */
   gameStart: string | null
 }
 
-export interface ResolvedTargets { pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number }
+export interface ResolvedTargets { pushups: QuestTarget; pullups: QuestTarget; weeklySessions?: number; steps?: number; plan?: TrainingPlan }
 
 export const DEFAULT_QUEST_TARGETS: ResolvedTargets = {
   pushups: { sets: 3, reps: 15 },
@@ -126,7 +135,7 @@ export const DEFAULT_QUEST_TARGETS: ResolvedTargets = {
 }
 
 export function emptyGameState(): GameState {
-  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena(), wagers: [], gameStart: null }
+  return { v: 1, items: [], equipLog: [], opened: {}, purchases: [], sales: [], tokenUses: [], shop: null, questTargetLog: [], arena: emptyArena(), wagers: [], bonus: {}, gameStart: null }
 }
 
 /** Targets in force on a local date: the latest entry with from <= date, else the defaults. */
@@ -138,6 +147,7 @@ export function questTargetsFor(log: QuestTargetEntry[], date: string): Resolved
     if (e.pullups) out.pullups = e.pullups
     if (e.weeklySessions != null) out.weeklySessions = e.weeklySessions
     if (e.steps != null) out.steps = e.steps
+    if (e.plan) out.plan = e.plan
   }
   return out
 }

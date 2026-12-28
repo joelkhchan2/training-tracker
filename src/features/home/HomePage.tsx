@@ -14,6 +14,7 @@ import { useAdvanceCursor, useSetCursorDay } from '../../data/cursorActions'
 import { ResumeCard } from './ResumeCard'
 import { HeroHomeCard } from '../game/HeroHomeCard'
 import { ClimbingBrief } from '../progress/ClimbingBrief'
+import { WeekCard } from '../week/WeekCard'
 import { GameErrorBoundary } from '../game/GameErrorBoundary'
 
 export function HomePage() {
@@ -23,6 +24,7 @@ export function HomePage() {
   const { loading, hasProgram, dayName, dayIndex, label, prescription, discipline, target } = useTodaysPrescription()
   const { data: bundle, isError: loadFailed, refetch } = useActiveWorkout(user?.id)
   const weightUnit = usePrefs(s => s.weightUnit)
+  const gameOn = usePrefs(s => s.gameEnabled)
   const [starting, setStarting] = useState(false)
   const advanceCursorMut = useAdvanceCursor()
   const setCursorDayMut = useSetCursorDay()
@@ -103,7 +105,7 @@ export function HomePage() {
     return (
       <AppShell title="Home" right={signOutLink}>
         <div className="space-y-4">
-        <GameErrorBoundary compact><HeroHomeCard /></GameErrorBoundary>
+        <GameErrorBoundary compact>{gameOn ? <HeroHomeCard /> : <WeekCard />}</GameErrorBoundary>
         <ResumeCard />
         <Card className="space-y-3">
           <h2 className="text-lg font-semibold text-text">No active program yet</h2>
@@ -120,7 +122,7 @@ export function HomePage() {
   return (
     <AppShell title="Home" right={signOutLink}>
       <div className="space-y-4">
-        <GameErrorBoundary compact><HeroHomeCard /></GameErrorBoundary>
+        <GameErrorBoundary compact>{gameOn ? <HeroHomeCard /> : <WeekCard />}</GameErrorBoundary>
         <div className="flex items-baseline justify-between gap-3">
           <p className="text-sm font-medium text-muted">{label}</p>
           <Button variant="ghost" size="sm" onClick={() => nav('/programs')}>

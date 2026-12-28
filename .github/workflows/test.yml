@@ -20,6 +20,9 @@ jobs:
       # Bump deliberately when a newer CLI is needed.
       - uses: supabase/setup-cli@v2
         with: { version: 3.8.0 }
+      # Supabase listens on 54320-54329, inside the range Linux picks from for outgoing connections, so
+      # one of the image downloads can take a port first ("address already in use"). Keep them free.
+      - run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - run: supabase start
       - name: Every public table has RLS enabled
         run: |
