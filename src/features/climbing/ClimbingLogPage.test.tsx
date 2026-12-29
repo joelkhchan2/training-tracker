@@ -68,7 +68,6 @@ beforeEach(() => {
   // between tests. localStorage.clear() drops what persist wrote, reset() clears memory.
   localStorage.clear()
   useClimbingDraft.getState().reset()
-  useClimbingDraft.setState({ lastTopGrade: undefined })
   useSessionStore.getState().reset()
   mutate.mockReset()
   saveWorkoutMutateAsync.mockReset()
@@ -344,13 +343,11 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
     ])
   })
 
-  it('offers only the useful grades once a session is on record', () => {
-    useClimbingDraft.setState({ lastTopGrade: 5 })
+  it('always shows every grade from V0 up, also after a session on hard ones', () => {
+    useClimbingDraft.getState().patch(6, 'sends', 1)
+    useClimbingDraft.getState().reset()
     render(<ClimbingLogPage />)
-    expect(screen.getByRole('button', { name: 'V6 sent' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'V0 sent' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'All grades' }))
-    expect(screen.getByRole('button', { name: 'V0 sent' })).toBeInTheDocument()
+    for (const g of ['V0', 'V1', 'V6', 'V12']) expect(screen.getByRole('button', { name: `${g} sent` })).toBeInTheDocument()
   })
 
   it('logged from the + menu on a climbing day, it completes that day and Done goes Home even after the program has moved on', () => {

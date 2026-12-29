@@ -23,8 +23,6 @@ export interface ClimbingDraftState {
   date: string
   /** The user chose the date themselves, so entering counts must not change it. */
   datePicked?: boolean
-  /** Highest grade tried in the last saved session (an easy day lowers it by one at most): which grades to offer first next time. */
-  lastTopGrade?: number
   /** Mints `clientId` on first use and returns the id to save under. Idempotent: an already
    *  started draft keeps its id, so calling this on every mount + at save time is safe. */
   ensureStarted: () => string
@@ -82,10 +80,7 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
       },
       setNotes: (notes) => set({ notes }),
       setDate: (date) => { if (date) set({ date, datePicked: true }) },
-      reset: () => set((state) => {
-        const tried = Object.entries(state.entries).filter(([, e]) => (e.attempts || e.repeatAttempts || e.sends || e.repeatSends)).map(([g]) => Number(g))
-        return { ...freshDraft(), lastTopGrade: tried.length > 0 ? Math.max(...tried, (state.lastTopGrade ?? 0) - 1) : state.lastTopGrade }
-      }),
+      reset: () => set(freshDraft()),
     }),
     {
       name: 'tt-climbing-draft',
@@ -95,7 +90,6 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
         notes: state.notes,
         date: state.date,
         datePicked: state.datePicked,
-        lastTopGrade: state.lastTopGrade,
       }),
     },
   ),

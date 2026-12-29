@@ -5,7 +5,7 @@ import { NumberField } from '../../components/ui/NumberField'
 import { formatVGrade } from '../../domain'
 import { cn } from '../../lib/cn'
 import { useClimbingDraft } from './climbingDraftStore'
-import { GRADES, gradesToShow } from './grades'
+import { GRADES } from './grades'
 
 type Tap = { grade: number; kind: 'sent' | 'tried'; repeat: boolean }
 
@@ -14,16 +14,13 @@ type Tap = { grade: number; kind: 'sent' | 'tried'; repeat: boolean }
  *  "Edit numbers" swaps to exact fields. */
 export function GradeLogger() {
   const entries = useClimbingDraft((s) => s.entries)
-  const lastTop = useClimbingDraft((s) => s.lastTopGrade)
   const patch = useClimbingDraft((s) => s.patch)
   const tap = useClimbingDraft((s) => s.tap)
   const [repeat, setRepeat] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [showAll, setShowAll] = useState(false)
   const [taps, setTaps] = useState<Tap[]>([])
 
   const entered = GRADES.filter((g) => { const e = entries[g]; return !!e && !!(e.attempts || e.sends || e.repeatAttempts || e.repeatSends) })
-  const grades = showAll ? GRADES : gradesToShow(lastTop, entered)
   const last = taps[taps.length - 1]
 
   function doTap(grade: number, kind: Tap['kind']) {
@@ -57,7 +54,7 @@ export function GradeLogger() {
       ) : null}
 
       <ul className="space-y-2">
-        {grades.map((g) => {
+        {GRADES.map((g) => {
           const e = entries[g]
           const n = { attempts: e?.attempts ?? 0, sends: e?.sends ?? 0, repeatAttempts: e?.repeatAttempts ?? 0, repeatSends: e?.repeatSends ?? 0 }
           const active = entered.includes(g)
@@ -102,14 +99,9 @@ export function GradeLogger() {
           )
         })}
       </ul>
-      <div className="flex gap-2">
-        {grades.length < GRADES.length || showAll ? (
-          <Button size="sm" variant="ghost" className="flex-1" onClick={() => setShowAll(!showAll)}>{showAll ? 'Fewer grades' : 'All grades'}</Button>
-        ) : null}
-        {last ? (
-          <Button size="sm" variant="secondary" className="flex-1" onClick={undo}>Undo {formatVGrade(last.grade)} {last.kind}</Button>
-        ) : null}
-      </div>
+      {last ? (
+        <Button size="sm" variant="secondary" fullWidth onClick={undo}>Undo {formatVGrade(last.grade)} {last.kind}</Button>
+      ) : null}
     </Card>
   )
 }
