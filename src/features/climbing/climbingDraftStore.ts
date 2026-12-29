@@ -27,9 +27,6 @@ export interface ClimbingDraftState {
    *  started draft keeps its id, so calling this on every mount + at save time is safe. */
   ensureStarted: () => string
   patch: (grade: number, field: keyof GradeEntry, value: number) => void
-  /** One tap: a send (which is also an attempt) or a try, on a new problem or a repeat. `delta` -1
-   *  takes it back. */
-  tap: (grade: number, kind: 'sent' | 'tried', repeat: boolean, delta?: 1 | -1) => void
   setNotes: (notes: string) => void
   setDate: (date: string) => void
   /** Clears the draft back to a fresh, empty state with a new idempotency key — called after a
@@ -68,14 +65,6 @@ export const useClimbingDraft = create<ClimbingDraftState>()(
         set((state) => {
           const current = state.entries[grade] ?? { attempts: 0, sends: 0 }
           return { ...dateOnFirstEntry(state), entries: { ...state.entries, [grade]: { ...current, [field]: value } } }
-        })
-      },
-      tap: (grade, kind, repeat, delta = 1) => {
-        set((state) => {
-          const e = state.entries[grade] ?? { attempts: 0, sends: 0 }
-          const a = repeat ? 'repeatAttempts' : 'attempts', s = repeat ? 'repeatSends' : 'sends'
-          const next = { ...e, [a]: Math.max(0, (e[a] ?? 0) + delta), [s]: Math.max(0, (e[s] ?? 0) + (kind === 'sent' ? delta : 0)) }
-          return { ...dateOnFirstEntry(state), entries: { ...state.entries, [grade]: next } }
         })
       },
       setNotes: (notes) => set({ notes }),

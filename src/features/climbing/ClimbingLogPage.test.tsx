@@ -46,8 +46,6 @@ vi.mock('react-router-dom', () => ({
 }))
 
 const mutate = vi.fn()
-/** Opens the exact number fields (the default is one tap per try). */
-const renderEditing = () => { const r = render(<ClimbingLogPage />); fireEvent.click(screen.getByRole('button', { name: 'Edit numbers' })); return r }
 
 // Two days so buildSavePlan's real advanceCursor moves dayIndex 0 -> 1 within the same
 // week/cycle (a single-day program would wrap to a new cycle instead — see task-6-report.md).
@@ -89,14 +87,14 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   })
 
   it('disables Save until a grade has any attempts or sends', () => {
-    renderEditing()
+    render(<ClimbingLogPage />)
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('V3 attempts'), { target: { value: '4' } })
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
   })
 
   it('steppers increment/decrement attempts and sends, clamped at zero, and stay editable', () => {
-    renderEditing()
+    render(<ClimbingLogPage />)
     // Steppers add/subtract without typing.
     fireEvent.click(screen.getByRole('button', { name: 'Increase V3 attempts' }))
     fireEvent.click(screen.getByRole('button', { name: 'Increase V3 attempts' }))
@@ -112,13 +110,13 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   })
 
   it('retains an in-progress draft across a remount (exit/reopen)', () => {
-    const { unmount } = renderEditing()
+    const { unmount } = render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 attempts'), { target: { value: '3' } })
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
 
     // Simulate closing the app and coming back: a fresh mount reads the persisted store.
     unmount()
-    renderEditing()
+    render(<ClimbingLogPage />)
 
     expect(screen.getByLabelText('V4 attempts')).toHaveValue('3')
     expect(screen.getByLabelText('V4 sends')).toHaveValue('1')
@@ -127,18 +125,18 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
 
   it('clears the draft after a successful save so the next log starts blank', () => {
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's1', newMaxGrade: null, previousMaxGrade: null }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '2' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
     // Re-open: the persisted draft was reset, so the form is empty again.
-    renderEditing()
+    render(<ClimbingLogPage />)
     const inputs = screen.getAllByLabelText('V4 sends')
     expect(inputs[inputs.length - 1]).toHaveValue('0')
   }, 15_000) // renders the grade table (V0-V12) twice; slow under jsdom
 
   it('saves normalized rows: includes projecting (attempts, 0 sends) and clamps sends-only', () => {
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V6 attempts'), { target: { value: '8' } }) // projecting
     fireEvent.change(screen.getByLabelText('V3 sends'), { target: { value: '2' } })     // sends-only
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -153,7 +151,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   })
 
   it('each grade has new and repeat attempts/sends side by side, saved as totals plus the repeat share', () => {
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V5 attempts'), { target: { value: '4' } })
     fireEvent.change(screen.getByLabelText('V5 sends'), { target: { value: '1' } })
     fireEvent.change(screen.getByLabelText('V5 repeat attempts'), { target: { value: '3' } })
@@ -167,7 +165,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   })
 
   it('a repeats-only session can be saved', () => {
-    renderEditing()
+    render(<ClimbingLogPage />)
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('V2 repeat sends'), { target: { value: '3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -177,7 +175,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
 
   it('celebrates a new max grade, deferring nav until Done', () => {
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's1', newMaxGrade: 6, previousMaxGrade: 5 }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V6 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText(/New max grade/)).toBeInTheDocument()
@@ -188,7 +186,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
 
   it('navigates to history with no banner when there is no new max grade', () => {
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's1', newMaxGrade: null, previousMaxGrade: null }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V2 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(screen.getByText('Climbing saved')).toBeInTheDocument()
@@ -201,7 +199,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
     locationState = { programLinked: true }
     useActiveWorkout.mockReturnValue({ data: climbingBundle })
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's', newMaxGrade: null, previousMaxGrade: null }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const [payload] = mutate.mock.calls[0]
@@ -229,7 +227,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
       },
     })
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's', newMaxGrade: null, previousMaxGrade: null }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const [payload] = mutate.mock.calls[0]
@@ -241,7 +239,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
     locationState = { programLinked: true }
     useActiveWorkout.mockReturnValue({ data: climbingBundle })
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's', newMaxGrade: 6, previousMaxGrade: 5 }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V6 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
@@ -251,7 +249,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
   it('program-linked: Save is disabled until the bundle resolves', () => {
     locationState = { programLinked: true }
     useActiveWorkout.mockReturnValue({ data: undefined })
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
@@ -317,7 +315,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
       data: { program: { name: 'Mixed', discipline: 'mixed', days: [{ name: 'Gym', discipline: 'strength', exercises: [] }] }, cursor: { dayIndex: 0, week: 1, cycle: 1 } },
     })
     mutate.mockImplementation((_input, opts) => opts.onSuccess({ sessionId: 's', newMaxGrade: null, previousMaxGrade: null }))
-    renderEditing()
+    render(<ClimbingLogPage />)
     fireEvent.change(screen.getByLabelText('V4 sends'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const [payload] = mutate.mock.calls[0]
@@ -326,28 +324,11 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
     expect(nav).toHaveBeenCalledWith('/')
   })
 
-  it('one tap logs a try, with undo, and repeats are counted apart', () => {
-    render(<ClimbingLogPage />)
-    fireEvent.click(screen.getByRole('button', { name: 'V4 tried' }))
-    fireEvent.click(screen.getByRole('button', { name: 'V4 tried' }))
-    fireEvent.click(screen.getByRole('button', { name: 'V4 sent' }))
-    expect(screen.getByText('1 of 3 sent')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Undo V4 sent' }))
-    expect(screen.getByText('0 of 2 sent')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Repeats' }))
-    fireEvent.click(screen.getByRole('button', { name: 'V2 repeat sent' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(mutate.mock.calls[0][0].sends).toEqual([
-      { grade: 'V2', count: 1, attempts: 1, repeatCount: 1, repeatAttempts: 1 },
-      { grade: 'V4', count: 0, attempts: 2, repeatCount: 0, repeatAttempts: 0 },
-    ])
-  })
-
   it('always shows every grade from V0 up, also after a session on hard ones', () => {
     useClimbingDraft.getState().patch(6, 'sends', 1)
     useClimbingDraft.getState().reset()
     render(<ClimbingLogPage />)
-    for (const g of ['V0', 'V1', 'V6', 'V12']) expect(screen.getByRole('button', { name: `${g} sent` })).toBeInTheDocument()
+    for (const g of ['V0', 'V1', 'V6', 'V12']) expect(screen.getByLabelText(`${g} sends`)).toHaveValue('0')
   })
 
   it('logged from the + menu on a climbing day, it completes that day and Done goes Home even after the program has moved on', () => {
@@ -357,7 +338,7 @@ describe('ClimbingLogPage', { timeout: 20_000 }, () => {
       opts.onSuccess({ sessionId: 's', newMaxGrade: null, previousMaxGrade: null })
     })
     render(<ClimbingLogPage />)
-    fireEvent.click(screen.getByRole('button', { name: 'V3 sent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Increase V3 sends' }))
     expect(screen.getByRole('checkbox', { name: /Counts as today's program day/ })).toBeChecked()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mutate.mock.calls[0][0].nextCursor).toEqual({ dayIndex: 1, week: 1, cycle: 1 })
