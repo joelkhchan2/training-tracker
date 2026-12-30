@@ -126,6 +126,8 @@ export interface CardioActivityRow {
   session_id: string
   activity: string
   duration_minutes: number | null
+  /** The exact time; null = only whole minutes are known. */
+  duration_seconds: number | null
   distance_km: number | null
   notes: string | null
   created_at: string

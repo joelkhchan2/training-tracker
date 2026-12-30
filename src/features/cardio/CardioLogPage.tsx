@@ -4,12 +4,9 @@ import { AppShell } from '../../components/ui/AppShell'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
 import { OfflineNote } from '../../components/ui/OfflineNote'
-import { Select } from '../../components/ui/Select'
-import { NumberField } from '../../components/ui/NumberField'
-import { TextField } from '../../components/ui/TextField'
 import { DateField } from '../../components/ui/DateField'
 import { Textarea } from '../../components/ui/Textarea'
-import { formatPace, isLoggableDate, localDateString } from '../../domain'
+import { isLoggableDate, localDateString } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useProfile } from '../../data/profile'
 import { useActiveWorkout } from '../../data/queries'
@@ -19,8 +16,8 @@ import { ProgramDayCheckbox } from '../shell/ProgramDayCheckbox'
 import { SavedScreen } from '../game/SavedScreen'
 import { useGameBefore, type SavedMark } from '../game/useGameBefore'
 import { LogMenuSheet } from '../shell/LogMenuSheet'
-
-const ACTIVITIES = ['Run', 'Bike', 'Row', 'Swim', 'Walk', 'Elliptical', 'Hike', 'Other']
+import { CardioFields } from './CardioFields'
+import { activityName, isCardioFormValid, NEW_CARDIO } from './cardioForm'
 
 export function CardioLogPage() {
   const nav = useNavigate()
@@ -35,10 +32,7 @@ export function CardioLogPage() {
   // failed-then-retried save instead of minting a duplicate session. Regenerating per Save
   // press would defeat it. On success we navigate away (unmount), so no reset is needed.
   const [clientId] = useState(() => crypto.randomUUID())
-  const [activityChoice, setActivityChoice] = useState('Run')
-  const [customActivity, setCustomActivity] = useState('')
-  const [duration, setDuration] = useState(30)
-  const [distance, setDistance] = useState(0)
+  const [form, setForm] = useState(NEW_CARDIO)
   const [notes, setNotes] = useState('')
   const [date, setDate] = useState(localDateString())
   const [error, setError] = useState<string | null>(null)
@@ -64,14 +58,11 @@ export function CardioLogPage() {
 
   if (saved) return <SavedScreen title="Cardio saved" saved={saved} doneTo={saved.doneTo} />
 
-  const activity = activityChoice === 'Other' ? customActivity.trim() : activityChoice
-  const distanceKm = distance > 0 ? distance : null
-  const pace = formatPace(duration, distanceKm)
-  const valid = activity.length > 0 && duration > 0 && duration <= 1440 && distance <= 500 && isLoggableDate(date)
+  const valid = isCardioFormValid(form) && form.seconds > 0 && isLoggableDate(date)
 
   function handleSave() {
     if (!valid) {
-      setError('Enter an activity, a duration greater than zero and a date that is not in the future.')
+      setError('Enter an activity, a time greater than zero and a date that is not in the future.')
       return
     }
     setError(null)
@@ -85,9 +76,10 @@ export function CardioLogPage() {
       {
         clientId,
         date,
-        activity,
-        durationMinutes: duration,
-        distanceKm,
+        activity: activityName(form),
+        durationMinutes: Math.max(1, Math.round(form.seconds / 60)),
+        durationSeconds: form.seconds,
+        distanceKm: form.distance > 0 ? form.distance : null,
         notes: notes.trim() || null,
         nextCursor: advance?.nextCursor,
         lastAdvanceKey: advance?.lastAdvanceKey,
@@ -117,21 +109,10 @@ export function CardioLogPage() {
     >
       <div className="space-y-4">
         <Card className="space-y-4">
-          <Select
-            label="Activity"
-            value={activityChoice}
-            onChange={setActivityChoice}
-            options={ACTIVITIES.map(a => ({ value: a, label: a }))}
-          />
-          {activityChoice === 'Other' ? (
-            <TextField label="Activity name" value={customActivity} onChange={setCustomActivity} placeholder="e.g. Kayak" />
-          ) : null}
-          <NumberField label="Duration (min)" value={duration} onChange={setDuration} min={0} step={5} integer />
-          <NumberField label="Distance (km, optional)" value={distance} onChange={setDistance} min={0} step={0.1} />
+          <CardioFields value={form} onChange={setForm} />
           <DateField value={date} onChange={setDate} />
           {offerDay ? <ProgramDayCheckbox dayName={day.name} checked={countAsDay} onChange={setCountAsDay} /> : null}
           <Textarea label="Notes (optional)" value={notes} onChange={setNotes} rows={3} />
-          {valid && pace ? <p className="text-sm text-muted">Pace: {pace} /km</p> : null}
         </Card>
         {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <OfflineNote show={logCardio.isPaused} />

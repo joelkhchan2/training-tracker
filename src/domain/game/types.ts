@@ -185,7 +185,8 @@ export interface GameClimb {
   repeatAttempts: number | null
 }
 
-export interface GameCardio { sessionId: string; activity: string; durationMinutes: number | null; distanceKm: number | null }
+/** The game counts whole minutes; `durationSeconds` is the exact time, for records and pace only. */
+export interface GameCardio { sessionId: string; activity: string; durationMinutes: number | null; durationSeconds?: number | null; distanceKm: number | null }
 
 /** Imported/seeded PRs with no logged sets behind them (e.g. 2024 lifts). */
 export interface GameSeededPr { exerciseName: string; kind: 'e1rm' | 'max_v_grade'; value: number; weight: number | null; reps: number | null; date: string }

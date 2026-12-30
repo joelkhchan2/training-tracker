@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { formatPace, parseVGrade } from '../domain'
+import { cardioSeconds, formatPace, parseVGrade } from '../domain'
 import { getSupabase } from './supabase'
 import { invalidateTraining } from './invalidateTraining'
 import { fetchAll } from './fetchAll'
@@ -11,6 +11,7 @@ export interface CardioHistoryRow {
   date: string
   activity: string
   durationMinutes: number | null
+  durationSeconds: number | null
   distanceKm: number | null
   pace: string | null
 }
@@ -35,7 +36,7 @@ export interface ClimbingHistoryRow {
 export type HistoryRow = CardioHistoryRow | StrengthHistoryRow | ClimbingHistoryRow
 
 type HistorySession = Pick<SessionRow, 'id' | 'discipline' | 'date' | 'session_type' | 'duration_minutes'>
-type HistoryActivity = Pick<CardioActivityRow, 'activity' | 'duration_minutes' | 'distance_km'>
+type HistoryActivity = Pick<CardioActivityRow, 'activity' | 'duration_minutes' | 'duration_seconds' | 'distance_km'>
 
 /** Pure: renders SENT grades (count > 0) as a highest-grade-first summary ("V4×3, V3×2") and the
  *  session's total sends + attempts. Zero-send (projecting) grades are excluded from the string
@@ -66,16 +67,16 @@ export function buildHistoryRows(
   for (const s of sessions) {
     if (s.discipline === 'cardio') {
       const act = cardioBySession.get(s.id)
-      const duration = act?.duration_minutes ?? s.duration_minutes ?? null
+      const time = { durationMinutes: act?.duration_minutes ?? s.duration_minutes ?? null, durationSeconds: act?.duration_seconds ?? null }
       const distance = act?.distance_km ?? null
       rows.push({
         kind: 'cardio',
         id: s.id,
         date: s.date,
         activity: act?.activity ?? 'Cardio',
-        durationMinutes: duration,
+        ...time,
         distanceKm: distance,
-        pace: formatPace(duration, distance),
+        pace: formatPace(cardioSeconds(time), distance),
       })
     } else if (s.discipline === 'strength') {
       rows.push({
@@ -119,7 +120,7 @@ export function useSessionHistory(userId: string | undefined) {
       if (cardioIds.length > 0) {
         const { data: acts, error: aErr } = await supabase
           .from('cardio_activities')
-          .select('session_id, activity, duration_minutes, distance_km')
+          .select('session_id, activity, duration_minutes, duration_seconds, distance_km')
           .in('session_id', cardioIds)
         if (aErr) throw aErr
         for (const a of acts ?? []) cardioBySession.set(a.session_id as string, a as HistoryActivity)

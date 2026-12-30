@@ -5,22 +5,26 @@ import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
 import { DateField } from '../../components/ui/DateField'
 import { NumberField } from '../../components/ui/NumberField'
+import { useUpdateCardio } from '../../data/logCardio'
 import { useDeleteSession, useUpdateSession } from '../../data/sessionHistory'
 import { useSessionDetail, formatSet } from '../../data/sessionDetail'
-import type { ClimbingSendRow, SessionDetail, SessionHeader } from '../../data/sessionDetail'
+import type { CardioSessionDetail, ClimbingSendRow, SessionDetail, SessionHeader } from '../../data/sessionDetail'
 import { useTraining, type Training } from '../../data/training'
 import { useAuth } from '../../lib/useAuth'
 import { BestBadge, BestLine } from '../progress/NewBest'
 import { exercisePath } from '../progress/progressFormat'
 import { usePrefs } from '../settings/usePrefs'
-import { exerciseKey, formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
+import { CardioFields } from '../cardio/CardioFields'
+import { activityName, cardioFormFor, isCardioFormValid } from '../cardio/cardioForm'
+import { cardioSeconds, exerciseKey, formatCardioTime, formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
 
 function HeaderCard({ header }: { header: SessionHeader }) {
   const unit = usePrefs(s => s.weightUnit)
   const meta = [
     header.sessionType,
     header.programVariant ? `${header.programVariant}${header.programWeek ? ` · wk ${header.programWeek}` : ''}` : null,
-    header.durationMinutes != null ? `${header.durationMinutes} min` : null,
+    // A cardio session shows its exact time with the activity below.
+    header.durationMinutes != null && header.discipline !== 'cardio' ? `${header.durationMinutes} min` : null,
     header.bodyWeight != null ? `BW ${formatWeight(header.bodyWeight, unit)}` : null,
   ].filter(Boolean).join(' · ')
   return (
@@ -47,6 +51,33 @@ function EditCard({ detail, busy, onSave, onCancel }: {
       <div className="flex gap-2">
         <Button variant="secondary" className="flex-1" onClick={onCancel}>Cancel</Button>
         <Button className="flex-1" disabled={busy || !isLoggableDate(date)} onClick={() => onSave({ date, ...(timed ? { durationMinutes: minutes > 0 ? minutes : null } : {}) })}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+/** Corrects what was logged for a cardio session: activity, time, distance and date. */
+function EditCardioCard({ detail, busy, onSave, onCancel }: {
+  detail: CardioSessionDetail; busy: boolean; onCancel: () => void
+  onSave: (next: { date: string; activity: string; durationMinutes: number | null; durationSeconds: number | null; distanceKm: number | null; notes: string | null }) => void
+}) {
+  const [date, setDate] = useState(detail.header.date)
+  const [initial] = useState(() => cardioFormFor(detail.activity, cardioSeconds(detail), detail.distanceKm))
+  const [form, setForm] = useState(initial)
+  // An untouched time is saved back as it was, so "28 min" does not turn into an exact 28:00.
+  const time = form.seconds === initial.seconds
+    ? { durationMinutes: detail.durationMinutes, durationSeconds: detail.durationSeconds }
+    : { durationMinutes: null, durationSeconds: form.seconds > 0 ? form.seconds : null }
+  return (
+    <Card className="space-y-4">
+      <CardioFields value={form} onChange={setForm} />
+      <DateField value={date} onChange={setDate} />
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onCancel}>Cancel</Button>
+        <Button className="flex-1" disabled={busy || !isCardioFormValid(form) || !isLoggableDate(date)}
+          onClick={() => onSave({ date, activity: activityName(form), ...time, distanceKm: form.distance > 0 ? form.distance : null, notes: detail.header.notes })}>
           {busy ? 'Saving…' : 'Save'}
         </Button>
       </div>
@@ -91,7 +122,7 @@ function Body({ detail, sessionId, training }: { detail: SessionDetail; sessionI
   if (detail.kind === 'cardio') {
     const line = [
       detail.distanceKm != null ? `${Number(detail.distanceKm.toFixed(2))} km` : null,
-      detail.durationMinutes != null ? `${detail.durationMinutes} min` : null,
+      formatCardioTime(detail),
       detail.pace ? `${detail.pace} /km` : null,
     ].filter(Boolean).join(' · ')
     return (
@@ -137,8 +168,14 @@ export function SessionDetailPage() {
   const { data: detail, isLoading, isError, refetch } = useSessionDetail(sessionId)
   const deleteSession = useDeleteSession()
   const updateSession = useUpdateSession()
+  const updateCardio = useUpdateCardio()
   const [editing, setEditing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const afterEdit = {
+    onSuccess: () => setEditing(false),
+    onError: () => setError('Could not save the change. Please try again.'),
+  }
 
   function handleDelete() {
     if (!sessionId || !window.confirm(
@@ -166,25 +203,25 @@ export function SessionDetailPage() {
         <Card><p className="text-muted">Session not found.</p></Card>
       ) : (
         <div className="space-y-4">
-          {editing ? (
+          {editing && detail.kind === 'cardio' ? (
+            <EditCardioCard detail={detail} busy={updateCardio.isPending} onCancel={() => setEditing(false)}
+              onSave={(next) => { if (sessionId) { setError(null); updateCardio.mutate({ sessionId, ...next }, afterEdit) } }} />
+          ) : editing ? (
             <EditCard detail={detail} busy={updateSession.isPending} onCancel={() => setEditing(false)}
               onSave={(patch) => {
                 if (!sessionId) return
                 setError(null)
-                updateSession.mutate({ sessionId, ...patch }, {
-                  onSuccess: () => setEditing(false),
-                  onError: () => setError('Could not save the change. Please try again.'),
-                })
+                updateSession.mutate({ sessionId, ...patch }, afterEdit)
               }} />
           ) : (
             <div className="space-y-2">
               <HeaderCard header={detail.header} />
               <Button size="sm" variant="secondary" fullWidth onClick={() => setEditing(true)}>
-                {detail.kind === 'strength' ? 'Edit date or length' : 'Edit date'}
+                {detail.kind === 'strength' ? 'Edit date or length' : detail.kind === 'cardio' ? 'Edit activity, time or distance' : 'Edit date'}
               </Button>
             </div>
           )}
-          <Body detail={detail} sessionId={sessionId} training={training} />
+          {editing && detail.kind === 'cardio' ? null : <Body detail={detail} sessionId={sessionId} training={training} />}
           {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
           <Button variant="ghost" fullWidth className="text-danger" onClick={handleDelete} disabled={deleteSession.isPending}>
             {deleteSession.isPending ? 'Deleting…' : 'Delete session'}

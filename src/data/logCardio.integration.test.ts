@@ -55,6 +55,20 @@ describe.skipIf(!anon)('log_cardio RPC', () => {
     expect(acts![0].activity).toBe('Run')
   })
 
+  it('stores the exact time and derives the whole minutes from it', async () => {
+    const { client } = await makeUser(`cardio_sec_${Date.now()}@test.dev`)
+    const save = (seconds: number) => client.rpc('log_cardio', {
+      p_client_id: 'exact', p_date: '2026-12-30', p_activity: 'Run', p_duration_minutes: null,
+      p_distance_km: 5, p_notes: null, p_duration_seconds: seconds,
+    })
+    const { data: id, error } = await save(1672)
+    expect(error).toBeNull()
+    const read = async () => (await client.from('cardio_activities').select('duration_seconds, duration_minutes, sessions(duration_minutes)').eq('session_id', id as string).single()).data
+    expect(await read()).toEqual({ duration_seconds: 1672, duration_minutes: 28, sessions: { duration_minutes: 28 } })
+    await save(20) // correcting it replaces the row; a very short effort still counts as a minute
+    expect(await read()).toEqual({ duration_seconds: 20, duration_minutes: 1, sessions: { duration_minutes: 1 } })
+  })
+
   it('does not let one user read another user\'s cardio activities', async () => {
     const a = await makeUser(`cardio_a_${Date.now()}@test.dev`)
     const b = await makeUser(`cardio_b_${Date.now()}@test.dev`)

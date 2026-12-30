@@ -4,7 +4,7 @@ import { AppShell } from '../../components/ui/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { NavIcon } from '../shell/NavIcon'
-import { formatDay } from '../../domain'
+import { formatCardioTime, formatDay } from '../../domain'
 import { useAuth } from '../../lib/useAuth'
 import { useTraining } from '../../data/training'
 import { BestBadge } from '../progress/NewBest'
@@ -16,7 +16,7 @@ const SCROLL_KEY = 'historyScroll'
 function CardioRow({ row }: { row: CardioHistoryRow }) {
   const detail = [
     row.distanceKm != null ? `${Number(row.distanceKm.toFixed(2))} km` : null,
-    row.durationMinutes != null ? `${row.durationMinutes} min` : null,
+    formatCardioTime(row),
     row.pace ? `${row.pace} /km` : null,
   ].filter(Boolean).join(' · ')
   return (

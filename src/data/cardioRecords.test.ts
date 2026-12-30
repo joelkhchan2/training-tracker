@@ -9,20 +9,18 @@ describe('buildCardioRecords', () => {
     ]
     const [r] = buildCardioRecords(rows)
     expect(r.bestDistanceKm).toBe(8)
-    expect(r.bestDurationMinutes).toBe(0)
-    expect(r.bestPaceDurationMinutes).toBeNull()
-    expect(r.bestPaceDistanceKm).toBeNull()
+    expect(r.longest).toBeNull()
+    expect(r.bestPaceSeconds).toBeNull()
   })
 
-  it('a single activity with only duration rows (no distance) sets bestDurationMinutes and leaves distance/pace unset', () => {
+  it('a single activity with only duration rows (no distance) sets longest and leaves distance/pace unset', () => {
     const rows = [
       { activity: 'Bike', distanceKm: null, durationMinutes: 45 },
     ]
     const [r] = buildCardioRecords(rows)
-    expect(r.bestDurationMinutes).toBe(45)
+    expect(r.longest).toMatchObject({ durationMinutes: 45 })
     expect(r.bestDistanceKm).toBe(0)
-    expect(r.bestPaceDurationMinutes).toBeNull()
-    expect(r.bestPaceDistanceKm).toBeNull()
+    expect(r.bestPaceSeconds).toBeNull()
   })
 
   it('best pace is its own independent comparison, not derived from the largest distance or duration row', () => {
@@ -32,9 +30,8 @@ describe('buildCardioRecords', () => {
     ]
     const [r] = buildCardioRecords(rows)
     expect(r.bestDistanceKm).toBe(10)
-    expect(r.bestDurationMinutes).toBe(60)
-    expect(r.bestPaceDurationMinutes).toBe(20)
-    expect(r.bestPaceDistanceKm).toBe(5)
+    expect(r.longest).toMatchObject({ durationMinutes: 60 })
+    expect(r.bestPaceSeconds).toBe(240)
   })
 
   it('a row with distance_km: 0 never wins the distance max and never contributes a pace', () => {
@@ -43,21 +40,17 @@ describe('buildCardioRecords', () => {
     ]
     const [r] = buildCardioRecords(rows)
     expect(r.bestDistanceKm).toBe(0)
-    expect(r.bestDurationMinutes).toBe(30)
-    expect(r.bestPaceDurationMinutes).toBeNull()
-    expect(r.bestPaceDistanceKm).toBeNull()
+    expect(r.longest).toMatchObject({ durationMinutes: 30 })
+    expect(r.bestPaceSeconds).toBeNull()
   })
 
   it('a row with duration_minutes: 0 and distance_km > 0 does NOT win the pace minimum (would otherwise compute a bogus 0:00 pace)', () => {
-    // formatPace only guards distance_km <= 0, not duration_minutes <= 0 — buildCardioRecords
-    // must apply its own duration_minutes > 0 guard so this row can't win the pace comparison.
     const rows = [
       { activity: 'Swim', distanceKm: 2, durationMinutes: 0 },
     ]
     const [r] = buildCardioRecords(rows)
     expect(r.bestDistanceKm).toBe(2)
-    expect(r.bestPaceDurationMinutes).toBeNull()
-    expect(r.bestPaceDistanceKm).toBeNull()
+    expect(r.bestPaceSeconds).toBeNull()
   })
 
   it('two different activity strings produce two separate, independently-aggregated CardioRecords', () => {
@@ -98,6 +91,15 @@ describe('buildCardioRecords', () => {
       { activity: 'GhostActivity', distanceKm: 0, durationMinutes: 0 },
     ]
     expect(buildCardioRecords(rows)).toEqual([])
+  })
+
+  it('exact seconds decide the longest time and the best pace', () => {
+    const [r] = buildCardioRecords([
+      { activity: 'Run', distanceKm: 5, durationMinutes: 28 },
+      { activity: 'Run', distanceKm: 5, durationMinutes: 28, durationSeconds: 1672 },
+    ])
+    expect(r.bestPaceSeconds).toBeCloseTo(334.4)
+    expect(r.longest).toMatchObject({ durationMinutes: 28, durationSeconds: undefined })
   })
 
   it('returns [] for no rows', () => {

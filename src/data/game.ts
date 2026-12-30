@@ -54,8 +54,8 @@ export async function fetchGameData(userId: string): Promise<GameData> {
       (f, t) => sb.from('strength_sets').select('session_id, weight, reps, duration_seconds, is_warmup, exercises(name)', exact).eq('user_id', userId).order('id').range(f, t)),
     fetchAll<{ session_id: string; grade: string; count: number; attempts: number | null; repeat_count: number | null; repeat_attempts: number | null }>(
       (f, t) => sb.from('climbing_sends').select('session_id, grade, count, attempts, repeat_count, repeat_attempts', exact).eq('user_id', userId).order('id').range(f, t)),
-    fetchAll<{ session_id: string; activity: string; duration_minutes: number | null; distance_km: number | null }>(
-      (f, t) => sb.from('cardio_activities').select('session_id, activity, duration_minutes, distance_km', exact).eq('user_id', userId).order('id').range(f, t)),
+    fetchAll<{ session_id: string; activity: string; duration_minutes: number | null; duration_seconds: number | null; distance_km: number | null }>(
+      (f, t) => sb.from('cardio_activities').select('session_id, activity, duration_minutes, duration_seconds, distance_km', exact).eq('user_id', userId).order('id').range(f, t)),
     fetchAll<{ pr_type: string; value: number; previous_value: number | null; session_id: string | null; weight: number | null; reps: number | null; date_achieved: string; exercises: { name: string } | null }>(
       (f, t) => sb.from('personal_records').select('pr_type, value, previous_value, session_id, weight, reps, date_achieved, exercises(name)', exact).eq('user_id', userId).in('pr_type', ['e1rm', 'max_v_grade']).order('id').range(f, t)),
     fetchAll<{ date: string; steps: number | null; body_weight: number | null }>(
@@ -77,7 +77,7 @@ export async function fetchGameData(userId: string): Promise<GameData> {
       weight: x.weight == null ? null : Number(x.weight), reps: x.reps, durationSeconds: x.duration_seconds, isWarmup: x.is_warmup,
     })),
     climbs: climbs.map(c => ({ sessionId: c.session_id, grade: c.grade, count: c.count, attempts: c.attempts ?? c.count, repeatCount: c.repeat_count, repeatAttempts: c.repeat_attempts })),
-    cardio: cardio.map(c => ({ sessionId: c.session_id, activity: c.activity, durationMinutes: c.duration_minutes, distanceKm: c.distance_km == null ? null : Number(c.distance_km) })),
+    cardio: cardio.map(c => ({ sessionId: c.session_id, activity: c.activity, durationMinutes: c.duration_minutes, durationSeconds: c.duration_seconds, distanceKm: c.distance_km == null ? null : Number(c.distance_km) })),
     // The climbing record row is written by the save itself, so seeding its value would make every
     // new grade a tie with itself and never a PR. While its session exists, history already shows
     // that send: seed only what the record was before.

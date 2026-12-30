@@ -9,16 +9,22 @@ const sessions = [
 
 describe('buildHistoryRows', () => {
   it('builds a cardio row with pace from the joined activity', () => {
-    const cardio = new Map([['s-cardio', { activity: 'Run', duration_minutes: 32, distance_km: 5.2 }]])
+    const cardio = new Map([['s-cardio', { activity: 'Run', duration_minutes: 32, duration_seconds: null, distance_km: 5.2 }]])
     const [row] = buildHistoryRows(sessions.slice(0, 1), cardio, new Map())
     expect(row).toEqual({
       kind: 'cardio', id: 's-cardio', date: '2026-07-21',
-      activity: 'Run', durationMinutes: 32, distanceKm: 5.2, pace: '6:09',
+      activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09',
     })
   })
 
+  it('works out the pace from the exact time when there is one', () => {
+    const cardio = new Map([['s-cardio', { activity: 'Run', duration_minutes: 28, duration_seconds: 1672, distance_km: 5 }]])
+    const [row] = buildHistoryRows(sessions.slice(0, 1), cardio, new Map())
+    expect(row).toMatchObject({ durationSeconds: 1672, pace: '5:34' })
+  })
+
   it('cardio row has null pace when distance is absent', () => {
-    const cardio = new Map([['s-cardio', { activity: 'Walk', duration_minutes: 20, distance_km: null }]])
+    const cardio = new Map([['s-cardio', { activity: 'Walk', duration_minutes: 20, duration_seconds: null, distance_km: null }]])
     const [row] = buildHistoryRows(sessions.slice(0, 1), cardio, new Map())
     expect(row).toMatchObject({ kind: 'cardio', pace: null, distanceKm: null })
   })
