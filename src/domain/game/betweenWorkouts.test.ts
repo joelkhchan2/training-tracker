@@ -9,6 +9,7 @@ import { cleanPlan, diffState, eventsForAction, foldEvents, type GameEvent } fro
 import { RULESET_V1_1, RULESET_V2 } from './rules'
 import { sessionReward } from './sessionReward'
 import { dayStatus } from './trainingWeek'
+import { weekCalendar } from './weeks'
 import { emptyGameState, type ArenaClaim, type GameInput, type GameState, type TrainingPlan } from './types'
 
 const refill = RULESET_V1_1.energy.refill!
@@ -179,7 +180,7 @@ describe('weekly arena bounty', () => {
       claim(0, 0, { at: '2027-02-10T03:00:00.000Z', date: '2027-02-09', wins: 15 }),
       claim(0, 0, { at: '2027-02-11T03:00:00.000Z', date: '2027-02-10', wins: 15 }),
     ]
-    const b = arenaBounties(claims)
+    const b = arenaBounties(claims, weekCalendar([]))
     expect(b.met).toEqual([{ week: '2027-02-08', at: '2027-02-10T03:00:00.000Z' }])
     expect(b.wins.get('2027-02-01')).toBe(15)
     const s = computeGame(inp([], '2027-02-11', { arena: { stage: 1, progress: 0, fights: 60, maxStage: 1, claims } }))

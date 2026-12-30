@@ -2,7 +2,8 @@ import { slotsForItem } from './loot'
 import { rarityRank, type ArenaClaim, type ArenaState, type EquipSlot, type GearItem } from './types'
 import { seededRng, type Rng } from './rng'
 import { rulesFor, type EnergyRefill } from './rules'
-import { dateOf, weekStart } from './dates'
+import { dateOf } from './dates'
+import type { WeekCalendar } from './weeks'
 
 /** Idle arena: a pure, seeded auto-battler.
  *
@@ -295,12 +296,12 @@ export function energyBalance(earn: EnergyEvent[], claims: ArenaClaim[], refills
 }
 
 /** Fights won per week towards the weekly bounty, and when each bounty was met. */
-export function arenaBounties(claims: readonly ArenaClaim[]): { wins: Map<string, number>; met: { week: string; at: string }[] } {
+export function arenaBounties(claims: readonly ArenaClaim[], weeks: WeekCalendar): { wins: Map<string, number>; met: { week: string; at: string }[] } {
   const wins = new Map<string, number>()
   const met: { week: string; at: string }[] = []
   for (const c of [...claims].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) {
-    const week = weekStart(c.date ?? dateOf(c.at))
-    const target = rulesFor(week).arenaBounty?.wins
+    const week = weeks.start(c.date ?? dateOf(c.at))
+    const target = rulesFor(weeks.rulesDate(week)).arenaBounty?.wins
     const before = wins.get(week) ?? 0
     wins.set(week, before + c.wins)
     if (target && before < target && before + c.wins >= target) met.push({ week, at: c.at })

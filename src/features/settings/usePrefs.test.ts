@@ -65,7 +65,7 @@ describe('usePrefs — persistApply spreads full state (regression guard for the
 
     const persisted = JSON.parse(localStorage.getItem('tt-prefs')!)
     expect(Object.keys(persisted).sort()).toEqual(
-      ['autoFillSets', 'autoFillSetsByExercise', 'exerciseNotes', 'fontFamily', 'fontScale', 'gameEnabled', 'gameSounds', 'homeWorkout', 'restTimerDefaultSeconds', 'restTimerHaptics', 'showRpe', 'theme', 'weekStartDay', 'weightUnit'],
+      ['autoFillSets', 'autoFillSetsByExercise', 'exerciseNotes', 'fontFamily', 'fontScale', 'gameEnabled', 'gameSounds', 'homeWorkout', 'restTimerDefaultSeconds', 'restTimerHaptics', 'showRpe', 'theme', 'weightUnit'],
     )
   })
 })
@@ -73,12 +73,6 @@ describe('usePrefs — persistApply spreads full state (regression guard for the
 describe('usePrefs — new P1 setters', () => {
   beforeEach(() => {
     usePrefs.setState(readPrefs())
-  })
-
-  it('setWeekStartDay updates state and persists', () => {
-    usePrefs.getState().setWeekStartDay('sunday')
-    expect(usePrefs.getState().weekStartDay).toBe('sunday')
-    expect(JSON.parse(localStorage.getItem('tt-prefs')!).weekStartDay).toBe('sunday')
   })
 
   it('setRestTimerDefaultSeconds updates state and persists', () => {

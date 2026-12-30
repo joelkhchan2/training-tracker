@@ -77,7 +77,11 @@ export interface QuestTargetEntry {
   steps?: number
   /** Weekdays you plan to train, chosen in the app. */
   plan?: TrainingPlan
+  /** The day weeks start on from this date, which is such a day (weeks.ts). */
+  weekStart?: WeekStartDay
 }
+
+export type WeekStartDay = 'monday' | 'sunday'
 
 /** Weekdays (0 = Monday) you plan to train, and the day you fall back on after missing one. */
 export interface TrainingPlan { days: number[]; backup: number | null }

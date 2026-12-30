@@ -1,12 +1,13 @@
 import { bestLoadout, applyArenaRun, runArena } from './arena'
-import { addDays, weekStart } from './dates'
+import { addDays } from './dates'
+import { chosenWeekStart, weekCalendar, weekStartChangeDate } from './weeks'
 import { rulesFor } from './rules'
 import { enchantItem, openChest, rollAffix, sellValue, slotsForItem } from './loot'
 import { seededRng } from './rng'
 import { consumableOffers, gearStock, shopRerollGpCost } from './shop'
 import type { GameSnapshot } from './engine'
 import { UNIQUES } from './loot'
-import { emptyGameState, questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity, type TrainingPlan } from './types'
+import { emptyGameState, questTargetsFor, rarityRank, type EquipSlot, type GameState, type GearItem, type QuestTarget, type QuestTargetEntry, type Rarity, type TrainingPlan, type WeekStartDay } from './types'
 import { bonusQuestDef } from './bonus'
 import { cleanPlan } from './events'
 
@@ -29,6 +30,8 @@ export type GameAction =
   | { type: 'enchant'; itemId: string }
   | { type: 'reforge'; itemId: string }
   | { type: 'setQuestTargets'; pushups?: QuestTarget; pullups?: QuestTarget; weeklySessions?: number; steps?: number; plan?: TrainingPlan }
+  /** The day the week starts on. Weeks already counted keep their days. */
+  | { type: 'setWeekStart'; day: WeekStartDay }
   /** Marks today's bonus quest done, or not done. */
   | { type: 'setBonusQuest'; key: string; done: boolean }
   /** Stake GP on hitting this week's session goal (before it is hit). */
@@ -176,9 +179,10 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       if (action.weeklySessions != null && !valid(action.weeklySessions, 1, 7)) throw new GameActionError('Weekly goal must be 1-7 sessions.')
       if (action.steps != null && !valid(action.steps, 1000, 50_000)) throw new GameActionError('Step goal must be 1,000-50,000.')
       // Changes never re-judge a day already under way: daily targets start tomorrow, the weekly
-      // goal starts next Monday (so it cannot be lowered after a wager or raised to revoke a week).
+      // goal starts next week (so it cannot be lowered after a wager or raised to revoke a week).
       const tomorrow = addDays(today, 1)
-      const nextMonday = addDays(weekStart(today), 7)
+      const weeks = weekCalendar(state.questTargetLog)
+      const nextWeek = weeks.shift(weeks.start(today), 1)
       const current = questTargetsFor(state.questTargetLog, tomorrow)
       const daily: QuestTargetEntry = { from: tomorrow }
       if (action.pushups && JSON.stringify(action.pushups) !== JSON.stringify(current.pushups)) daily.pushups = action.pushups
@@ -197,10 +201,22 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       }
       const entries: QuestTargetEntry[] = []
       if (Object.keys(daily).length > 1) entries.push(daily)
-      if (action.weeklySessions != null && action.weeklySessions !== questTargetsFor(state.questTargetLog, nextMonday).weeklySessions) entries.push({ from: nextMonday, weeklySessions: action.weeklySessions })
+      if (action.weeklySessions != null && action.weeklySessions !== questTargetsFor(state.questTargetLog, nextWeek).weeklySessions) entries.push({ from: nextWeek, weeklySessions: action.weeklySessions })
       if (entries.length === 0) return state
       let log = state.questTargetLog
       for (const e of entries) log = mergeEntry(log, e)
+      return { ...state, questTargetLog: log }
+    }
+    case 'setWeekStart': {
+      if (action.day !== 'monday' && action.day !== 'sunday') throw new GameActionError('Weeks start on Monday or Sunday.')
+      const before = state.questTargetLog
+      if (action.day === chosenWeekStart(before)) return state
+      const nextWeekIn = (log: QuestTargetEntry[]) => { const w = weekCalendar(log); return w.shift(w.start(today), 1) }
+      const goalNextWeek = questTargetsFor(before, nextWeekIn(before)).weeklySessions
+      let log = mergeEntry(before, { from: weekStartChangeDate(before, today, action.day), weekStart: action.day })
+      // A new goal waiting for next week still starts with it, even when that is now a day earlier.
+      const next = nextWeekIn(log)
+      if (goalNextWeek != null && questTargetsFor(log, next).weeklySessions !== goalNextWeek) log = mergeEntry(log, { from: next, weeklySessions: goalNextWeek })
       return { ...state, questTargetLog: log }
     }
     case 'setBonusQuest': {
@@ -209,7 +225,7 @@ export function applyGameAction(state: GameState, action: GameAction, ctx: Actio
       return { ...state, bonus: { ...state.bonus, [today]: { key: action.key, at: now, done: action.done } } }
     }
     case 'placeWager': {
-      const week = weekStart(today)
+      const week = weekCalendar(state.questTargetLog).start(today)
       const { maxStake: max, minSessionsLeft = 1 } = rulesFor(today).wager
       const left = snapshot.weeklyStreak.goal - snapshot.weeklyStreak.thisWeekSessions
       const stake = Math.round(action.stake)

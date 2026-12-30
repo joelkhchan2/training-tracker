@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { applyPrefs, readPrefs, writePrefs, type FontId, type Prefs, type ThemeId, type WeekStartDay } from './prefs'
+import { applyPrefs, readPrefs, writePrefs, type FontId, type Prefs, type ThemeId } from './prefs'
 import { cleanHomeWorkout, type HomeWorkoutItem } from '../../domain/presets/homeWorkout'
 import type { WeightUnit } from '../../domain/weight'
 
@@ -32,7 +32,6 @@ interface PrefsState extends Prefs {
   setFontFamily: (fontFamily: FontId) => void
   setFontScale: (fontScale: number) => void
   setWeightUnit: (weightUnit: WeightUnit) => void
-  setWeekStartDay: (weekStartDay: WeekStartDay) => void
   setRestTimerDefaultSeconds: (restTimerDefaultSeconds: number) => void
   setRestTimerHaptics: (restTimerHaptics: boolean) => void
   setShowRpe: (showRpe: boolean) => void
@@ -64,7 +63,6 @@ export const usePrefs = create<PrefsState>((set, get) => {
       setFontFamily,
       setFontScale,
       setWeightUnit,
-      setWeekStartDay,
       setRestTimerDefaultSeconds,
       setRestTimerHaptics,
       setShowRpe,
@@ -87,7 +85,6 @@ export const usePrefs = create<PrefsState>((set, get) => {
     setFontFamily: (fontFamily) => persistApply({ fontFamily }),
     setFontScale: (fontScale) => persistApply({ fontScale }),
     setWeightUnit: (weightUnit) => persistApply({ weightUnit }),
-    setWeekStartDay: (weekStartDay) => persistApply({ weekStartDay }),
     setRestTimerDefaultSeconds: (restTimerDefaultSeconds) => persistApply({ restTimerDefaultSeconds }),
     setRestTimerHaptics: (restTimerHaptics) => persistApply({ restTimerHaptics }),
     setShowRpe: (showRpe) => persistApply({ showRpe }),

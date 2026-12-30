@@ -136,6 +136,7 @@ export function cleanDelta(d: unknown): GameDelta | null {
       const ws = num(e.weeklySessions, 1, 7); if (ws != null) entry.weeklySessions = ws
       const st = num(e.steps, 1000, 50_000); if (st != null) entry.steps = st
       const plan = cleanPlan(e.plan); if (plan) entry.plan = plan
+      if (isDate(e.from) && (e.weekStart === 'monday' || e.weekStart === 'sunday')) entry.weekStart = e.weekStart
       return { t: 'targets', entry }
     }
     case 'arena': {
