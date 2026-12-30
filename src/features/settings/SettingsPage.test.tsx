@@ -2,8 +2,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { SettingsPage } from './SettingsPage'
 import { THEMES, SCALES } from './prefs'
+import { computeGame, emptyGameState, type QuestTargetEntry } from '../../domain/game'
 
-const { useProfile, useUpdateDisciplines } = vi.hoisted(() => ({
+const { useProfile, useUpdateDisciplines, useGame, gameMutate } = vi.hoisted(() => ({
+  useGame: vi.fn(),
+  gameMutate: vi.fn(),
   useProfile: vi.fn(),
   useUpdateDisciplines: vi.fn(),
 }))
@@ -13,7 +16,6 @@ const setTheme = vi.fn()
 const setFontFamily = vi.fn()
 const setFontScale = vi.fn()
 const setWeightUnit = vi.fn()
-const setWeekStartDay = vi.fn()
 const setRestTimerDefaultSeconds = vi.fn()
 const setRestTimerHaptics = vi.fn()
 const setShowRpe = vi.fn()
@@ -23,14 +25,15 @@ const { prefsState } = vi.hoisted(() => ({
   prefsState: {
     theme: 'navy', fontFamily: 'system', fontScale: 1,
     weightUnit: 'lb',
-    weekStartDay: 'monday', restTimerDefaultSeconds: 120, restTimerHaptics: true, showRpe: true, autoFillSets: true,
+    restTimerDefaultSeconds: 120, restTimerHaptics: true, showRpe: true, autoFillSets: true,
   } as {
     theme: string; fontFamily: string; fontScale: number
     weightUnit: string
-    weekStartDay: string; restTimerDefaultSeconds: number; restTimerHaptics: boolean; showRpe: boolean; autoFillSets: boolean
+    restTimerDefaultSeconds: number; restTimerHaptics: boolean; showRpe: boolean; autoFillSets: boolean
   },
 }))
 
+vi.mock('../../data/game', () => ({ useGame, useGameAction: () => ({ mutate: gameMutate, isPending: false, isError: false }) }))
 vi.mock('../../data/profile', () => ({ useProfile, useUpdateDisciplines }))
 vi.mock('../../lib/useAuth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, signOut }) }))
 vi.mock('./usePrefs', () => ({
@@ -39,7 +42,7 @@ vi.mock('./usePrefs', () => ({
       s: typeof prefsState & {
         setTheme: typeof setTheme; setFontFamily: typeof setFontFamily; setFontScale: typeof setFontScale
         setWeightUnit: typeof setWeightUnit
-        setWeekStartDay: typeof setWeekStartDay; setRestTimerDefaultSeconds: typeof setRestTimerDefaultSeconds
+        setRestTimerDefaultSeconds: typeof setRestTimerDefaultSeconds
         setRestTimerHaptics: typeof setRestTimerHaptics; setShowRpe: typeof setShowRpe
         setAutoFillSets: typeof setAutoFillSets
       },
@@ -49,20 +52,27 @@ vi.mock('./usePrefs', () => ({
       ...prefsState,
       setTheme, setFontFamily, setFontScale,
       setWeightUnit,
-      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setAutoFillSets,
+      setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setAutoFillSets,
     }),
 }))
 
 const mutate = vi.fn()
 
+/** The week of Wednesday, February 3, 2027. */
+function showWeek(questTargetLog: QuestTargetEntry[]) {
+  const snapshot = computeGame({ userId: 'u', sessions: [], sets: [], climbs: [], cardio: [], seededPrs: [], checkins: [], questCompletions: [], state: { ...emptyGameState(), questTargetLog }, today: '2027-02-03', now: '2027-02-03T20:00:00.000Z' })
+  useGame.mockReturnValue({ data: { gameTablesMissing: false }, snapshot, isError: false })
+}
+
 beforeEach(() => {
+  gameMutate.mockReset()
+  showWeek([])
   mutate.mockReset()
   signOut.mockReset()
   setTheme.mockReset()
   setFontFamily.mockReset()
   setFontScale.mockReset()
   setWeightUnit.mockReset()
-  setWeekStartDay.mockReset()
   setRestTimerDefaultSeconds.mockReset()
   setRestTimerHaptics.mockReset()
   setShowRpe.mockReset()
@@ -71,7 +81,6 @@ beforeEach(() => {
   prefsState.fontFamily = 'system'
   prefsState.fontScale = 1
   prefsState.weightUnit = 'lb'
-  prefsState.weekStartDay = 'monday'
   prefsState.restTimerDefaultSeconds = 120
   prefsState.restTimerHaptics = true
   prefsState.showRpe = true
@@ -202,19 +211,28 @@ describe('SettingsPage — Logging', () => {
     expect(group.getByRole('button', { name: 'lb' })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('renders Week start options with the no-effect-yet caption, Monday active by default', () => {
+  it('shows the day weeks start on, saves a change, and says which days count meanwhile', () => {
+    showWeek([])
+    const { unmount } = render(<SettingsPage />)
+    const group = () => within(screen.getByRole('group', { name: 'Week start' }))
+    expect(group().getByRole('button', { name: 'monday' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(group().getByRole('button', { name: 'monday' }))
+    expect(gameMutate).not.toHaveBeenCalled()
+    fireEvent.click(group().getByRole('button', { name: 'sunday' }))
+    expect(gameMutate).toHaveBeenCalledWith({ type: 'setWeekStart', day: 'sunday' })
+    unmount()
+    showWeek([{ from: '2027-02-07', weekStart: 'sunday' }])
     render(<SettingsPage />)
-    const group = within(screen.getByRole('group', { name: 'Week start' }))
-    expect(group.getByRole('button', { name: 'monday' })).toHaveAttribute('aria-pressed', 'true')
-    expect(group.getByRole('button', { name: 'sunday' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByText('Used for weekly summaries when they ship — no effect yet.')).toBeInTheDocument()
+    expect(group().getByRole('button', { name: 'sunday' })).toHaveAttribute('aria-pressed', 'true')
+    expect(group().getByText(/this one counts Mon, Feb 1.* to Sat, Feb 6.*The next one starts Sun, Feb 7/)).toBeInTheDocument()
   })
 
-  it('tapping Sunday calls setWeekStartDay', () => {
+  it('cannot change the week start before the week has loaded', () => {
+    useGame.mockReturnValue({ data: undefined, snapshot: null, isError: true })
     render(<SettingsPage />)
     const group = within(screen.getByRole('group', { name: 'Week start' }))
-    fireEvent.click(group.getByRole('button', { name: 'sunday' }))
-    expect(setWeekStartDay).toHaveBeenCalledWith('sunday')
+    expect(group.getByRole('button', { name: 'sunday' })).toBeDisabled()
+    expect(group.getByText('Could not load your week. Check your signal.')).toBeInTheDocument()
   })
 
   it('renders rest-timer presets with the current default marked active', () => {

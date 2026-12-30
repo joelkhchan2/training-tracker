@@ -8,7 +8,8 @@ export function addDays(date: string, n: number): string {
   return key(d)
 }
 
-/** Monday of the week containing `date`. */
+/** Monday of the week containing `date`. For the weeks that goals and quests count in, which start on
+ *  the day the user picked, use `weekCalendar` (weeks.ts). */
 export function weekStart(date: string): string {
   const dow = parse(date).getUTCDay() // 0 = Sun
   return addDays(date, dow === 0 ? -6 : 1 - dow)
@@ -16,10 +17,6 @@ export function weekStart(date: string): string {
 
 export function daysBetween(a: string, b: string): number {
   return Math.round((parse(b).getTime() - parse(a).getTime()) / 86_400_000)
-}
-
-export function weeksBetween(a: string, b: string): number {
-  return Math.round(daysBetween(weekStart(a), weekStart(b)) / 7)
 }
 
 export function dateOf(iso: string): string { return iso.slice(0, 10) }

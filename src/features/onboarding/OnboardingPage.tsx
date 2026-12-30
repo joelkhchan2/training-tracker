@@ -37,7 +37,7 @@ export function OnboardingPage() {
     usePrefs.getState().setGameEnabled(game)
     const {
       setTheme, setFontFamily, setFontScale, setWeightUnit,
-      setWeekStartDay, setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameEnabled, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
+      setRestTimerDefaultSeconds, setRestTimerHaptics, setShowRpe, setGameEnabled, setGameSounds, setAutoFillSets, setAutoFillForExercise, setExerciseNote, setHomeWorkout,
       ...ui_prefs
     } = usePrefs.getState()
     setSaving(true)

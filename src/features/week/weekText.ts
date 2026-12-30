@@ -1,4 +1,5 @@
-import { PLAN_NAMES, dayStatus, type GameSnapshot, type TrainingWeek } from '../../domain/game'
+import { PLAN_NAMES, addDays, dayStatus, weekdayOf, type GameSnapshot, type TrainingWeek } from '../../domain/game'
+import { formatDay } from '../../domain/localDate'
 
 /** The line under the week: what today is, from the plan and the log. */
 export function weekText(s: Pick<GameSnapshot, 'trainingWeek' | 'weeklyStreak'>, today: string): string {
@@ -11,14 +12,24 @@ export function weekText(s: Pick<GameSnapshot, 'trainingWeek' | 'weeklyStreak'>,
     case 'planned': return 'Planned for today.'
     case 'missed': {
       if (goalDone) return `This week's goal is met.${next}`
-      const todayIndex = s.trainingWeek.days.findIndex(x => x.date === today)
-      if (d.backup === todayIndex) return `${day(d.day)} did not happen, and today is your backup day.`
+      if (d.backup === weekdayOf(today)) return `${day(d.day)} did not happen, and today is your backup day.`
       return `${day(d.day)} did not happen. Today works just as well${d.backup !== null ? `, or use your backup day, ${day(d.backup)}` : ''}.`
     }
     case 'rest': return `${goalDone ? "This week's goal is met." : 'Rest day.'}${next}`
     case 'noPlan': return "Pick the days you'll train."
   }
 }
+
+/** Which days count this week, while a change of the start day is under way; null once they are the seven
+ *  days on the calendar. */
+export function weekChangeNote(w: Pick<TrainingWeek, 'days' | 'counted'>): string | null {
+  const { from, to, next } = w.counted
+  if (w.days[0].date === from && addDays(from, 7) === next) return null
+  return `Sessions already counted stay in their week, so this one counts ${formatDay(from)} to ${formatDay(to)}. The next one starts ${formatDay(next)}.`
+}
+
+/** The day the next week starts, by name: weekly goals, quests, wagers and bounties change then. */
+export const nextWeekDay = (s: Pick<GameSnapshot, 'trainingWeek'>): string => PLAN_NAMES[weekdayOf(s.trainingWeek.counted.next)]
 
 /** How often recent weeks reached the goal, or null before there is a finished week. */
 export function goalRate(recent: TrainingWeek['recent']): string | null {

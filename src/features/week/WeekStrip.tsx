@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { cn } from '../../lib/cn'
 import { useToday } from '../../lib/useToday'
-import { PLAN_NAMES, type GameSnapshot, type WeekDay } from '../../domain/game'
+import { PLAN_NAMES, weekdayOf, type GameSnapshot, type WeekDay } from '../../domain/game'
 import { weekText } from './weekText'
 
 type Week = Pick<GameSnapshot, 'trainingWeek' | 'weeklyStreak'>
@@ -31,9 +31,9 @@ export function WeekStrip({ snapshot }: { snapshot: Week }) {
 export function WeekDays({ days, today }: { days: WeekDay[]; today: string }) {
   return (
     <span className="grid grid-cols-7 gap-1" aria-hidden="true">
-      {days.map((d, i) => (
+      {days.map(d => (
         <span key={d.date} className="flex flex-col items-center gap-0.5">
-          <span className={cn('text-[11px]', d.date === today ? 'font-bold text-accent' : 'text-muted')}>{PLAN_NAMES[i].slice(0, 1)}</span>
+          <span className={cn('text-[11px]', d.date === today ? 'font-bold text-accent' : 'text-muted')}>{PLAN_NAMES[weekdayOf(d.date)].slice(0, 1)}</span>
           <span className={cn('flex h-7 w-7 items-center justify-center rounded-full border-2 text-xs font-bold',
             d.trained ? 'border-accent bg-accent text-accent-fg'
               : d.planned ? (d.date < today ? 'border-dashed border-muted text-muted' : 'border-accent')

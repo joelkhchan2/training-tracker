@@ -8,14 +8,12 @@ export type ThemeId = ConcreteThemeId | 'system'
 export type FontId = 'system' | 'rounded' | 'mono' | 'inter'
 export type ScaleId = 'S' | 'M' | 'L'
 
-export type WeekStartDay = 'monday' | 'sunday'
 
 export interface Prefs {
   theme: ThemeId
   fontFamily: FontId
   fontScale: number
   weightUnit: WeightUnit
-  weekStartDay: WeekStartDay
   restTimerDefaultSeconds: number
   restTimerHaptics: boolean
   showRpe: boolean
@@ -46,7 +44,6 @@ export const DEFAULT_PREFS: Prefs = {
   fontFamily: 'system',
   fontScale: 1,
   weightUnit: 'lb',
-  weekStartDay: 'monday',
   restTimerDefaultSeconds: 120,
   restTimerHaptics: true,
   showRpe: true,
@@ -115,7 +112,6 @@ export function coercePrefs(p: Partial<Prefs>): Prefs {
     fontFamily: p.fontFamily ?? DEFAULT_PREFS.fontFamily,
     fontScale: typeof p.fontScale === 'number' ? p.fontScale : DEFAULT_PREFS.fontScale,
     weightUnit: p.weightUnit === 'lb' || p.weightUnit === 'kg' ? p.weightUnit : DEFAULT_PREFS.weightUnit,
-    weekStartDay: p.weekStartDay === 'monday' || p.weekStartDay === 'sunday' ? p.weekStartDay : DEFAULT_PREFS.weekStartDay,
     restTimerDefaultSeconds:
       typeof p.restTimerDefaultSeconds === 'number' && Number.isFinite(p.restTimerDefaultSeconds) && p.restTimerDefaultSeconds > 0
         ? p.restTimerDefaultSeconds

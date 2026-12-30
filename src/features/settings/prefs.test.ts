@@ -46,13 +46,13 @@ describe('readPrefs / writePrefs', () => {
 })
 
 describe('readPrefs / writePrefs — P1 toggle fields', () => {
-  it('round-trips weekStartDay, restTimerDefaultSeconds, restTimerHaptics, showRpe, weightUnit via injected storage', () => {
+  it('round-trips restTimerDefaultSeconds, restTimerHaptics, showRpe, weightUnit via injected storage', () => {
     const store: Record<string, string> = {}
     writePrefs(
       {
         theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
         weightUnit: 'kg',
-        weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
+        restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
         autoFillSetsByExercise: { 'Front Lever': false },
         exerciseNotes: { 'Front Lever': 'tuck' },
         homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
@@ -63,26 +63,21 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
     expect(p).toEqual({
       theme: 'gold', fontFamily: 'mono', fontScale: 1.2,
       weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
+      restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { 'Front Lever': false },
       exerciseNotes: { 'Front Lever': 'tuck' },
       homeWorkout: [{ exerciseName: 'Plank', kind: 'bodyweight', sets: 2, timed: true }],
     })
   })
 
-  it('defaults all four new fields when the stored blob has none of them', () => {
+  it('defaults the new fields when the stored blob has none of them', () => {
     const p = readPrefs({ getItem: () => JSON.stringify({ theme: 'navy' }) })
-    expect(p.weekStartDay).toBe('monday')
     expect(p.restTimerDefaultSeconds).toBe(120)
     expect(p.restTimerHaptics).toBe(true)
     expect(p.showRpe).toBe(true)
     expect(p.autoFillSets).toBe(true)
     expect(p.autoFillSetsByExercise).toEqual({})
     expect(p.exerciseNotes).toEqual({})
-  })
-
-  it('falls back to monday for an unknown weekStartDay value', () => {
-    expect(readPrefs({ getItem: () => JSON.stringify({ weekStartDay: 'tuesday' }) }).weekStartDay).toBe('monday')
   })
 
   it('falls back to 120 for a non-finite, zero, negative, or non-number restTimerDefaultSeconds', () => {
@@ -99,7 +94,6 @@ describe('readPrefs / writePrefs — P1 toggle fields', () => {
 
 describe('DEFAULT_PREFS — P1 fields', () => {
   it('matches the documented defaults', () => {
-    expect(DEFAULT_PREFS.weekStartDay).toBe('monday')
     expect(DEFAULT_PREFS.restTimerDefaultSeconds).toBe(120)
     expect(DEFAULT_PREFS.restTimerHaptics).toBe(true)
     expect(DEFAULT_PREFS.showRpe).toBe(true)
@@ -125,7 +119,7 @@ describe('coercePrefs (extracted from readPrefs)', () => {
   it('round-trips a full valid blob unchanged', () => {
     const full: Prefs = {
       theme: 'ember', fontFamily: 'inter', fontScale: 1.2, weightUnit: 'kg',
-      weekStartDay: 'sunday', restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
+      restTimerDefaultSeconds: 180, restTimerHaptics: false, showRpe: false, gameEnabled: false, gameSounds: true, autoFillSets: false,
       autoFillSetsByExercise: { Squat: false, 'Bench Press': true },
       exerciseNotes: { Squat: '3s pause' },
       homeWorkout: [{ exerciseName: 'Dips', kind: 'bodyweight', sets: 4 }],
@@ -135,7 +129,6 @@ describe('coercePrefs (extracted from readPrefs)', () => {
 
   it('falls back per-field on a malformed/missing partial', () => {
     expect(coercePrefs({})).toEqual(DEFAULT_PREFS)
-    expect(coercePrefs({ weekStartDay: 'tuesday' as never }).weekStartDay).toBe('monday')
     expect(coercePrefs({ restTimerDefaultSeconds: -5 }).restTimerDefaultSeconds).toBe(120)
     expect(coercePrefs({ restTimerHaptics: 'no' as never }).restTimerHaptics).toBe(true)
     expect(coercePrefs({ showRpe: 0 as never }).showRpe).toBe(true)

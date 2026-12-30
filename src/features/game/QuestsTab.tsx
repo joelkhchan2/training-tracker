@@ -10,6 +10,7 @@ import { playSfx } from './sfx'
 import { localDateString } from '../../domain'
 import { Sprite } from './Sprite'
 import { HIGHLIGHT_BORDER, HIGHLIGHT_TEXT, formatMonth } from './gameUi'
+import { nextWeekDay } from '../week/weekText'
 
 type Targets = ResolvedTargets
 
@@ -63,6 +64,7 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
   const changed = JSON.stringify([nextTargets.pushups, nextTargets.pullups, nextTargets.steps]) !== JSON.stringify([currentTargets.pushups, currentTargets.pullups, currentTargets.steps])
   const { weeklyStreak, bonusQuest: bonus } = snapshot
   const weekly = snapshot.weeklyQuests
+  const weekDay = nextWeekDay(snapshot)
   const weeklyLeft = Math.max(0, weekly.length - snapshot.weeklySlack - weekly.filter(w => w.done).length)
   const xp = snapshot.rules.xp
   const errors = Object.fromEntries(FIELDS.map(f => [f.key, fieldError(draft[f.key], f.min, f.max)])) as Record<keyof Draft, string | null>
@@ -120,7 +122,7 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
                 </label>
               ))}
             </div>
-            <p className="text-xs text-muted">Goals you set yourself work better than fixed ones. Push-up, pull-up and step targets start tomorrow; the weekly goal starts next Monday. Days already under way keep the targets they were judged by.</p>
+            <p className="text-xs text-muted">Goals you set yourself work better than fixed ones. Push-up, pull-up and step targets start tomorrow; the weekly goal starts next {weekDay}. Days already under way keep the targets they were judged by.</p>
             <p className="text-xs text-muted">
               Suggested: about half your best set ({best.pushups ? `push-ups ${Math.max(1, Math.round(best.pushups / 2))}` : 'log a set of push-ups'}; {best.pullups ? `pull-ups ${Math.max(1, Math.round(best.pullups / 2))}` : 'log a set of pull-ups'}).
             </p>
@@ -174,7 +176,7 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted">Each one gives +{xp.weeklyQuest} XP. The session goal is there every week; the rest change every Monday, picked from what you actually train. {snapshot.weeklySlack > 0 ? `Clear any ${weekly.length - snapshot.weeklySlack} of the ${weekly.length} for a weekly chest (uncommon or better)` : 'Clear all of them for a weekly chest (uncommon or better)'}{weeklyLeft === 0 ? ': done.' : `: ${weeklyLeft} to go.`}</p>
+        <p className="text-xs text-muted">Each one gives +{xp.weeklyQuest} XP. The session goal is there every week; the rest change every {weekDay}, picked from what you actually train. {snapshot.weeklySlack > 0 ? `Clear any ${weekly.length - snapshot.weeklySlack} of the ${weekly.length} for a weekly chest (uncommon or better)` : 'Clear all of them for a weekly chest (uncommon or better)'}{weeklyLeft === 0 ? ': done.' : `: ${weeklyLeft} to go.`}</p>
       </Card>
 
       <Card className="space-y-2">
@@ -196,7 +198,7 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
         <p className="text-sm text-muted">
           This week: {weeklyStreak.thisWeekSessions}/{weeklyStreak.goal} sessions · best {weeklyStreak.best} week{weeklyStreak.best === 1 ? '' : 's'} · {snapshot.streakFreezes} freeze{snapshot.streakFreezes === 1 ? '' : 's'} (max {snapshot.rules.freezeCap})
         </p>
-        {snapshot.goals.nextWeeklySessions !== weeklyStreak.goal ? <p className="text-xs text-muted">Your new goal of {snapshot.goals.nextWeeklySessions} sessions starts next Monday.</p> : null}
+        {snapshot.goals.nextWeeklySessions !== weeklyStreak.goal ? <p className="text-xs text-muted">Your new goal of {snapshot.goals.nextWeeklySessions} sessions starts next {weekDay}.</p> : null}
         {weeklyStreak.repairable ? (
           <p className={cn('rounded-xl border p-2 text-sm', HIGHLIGHT_BORDER, HIGHLIGHT_TEXT)}>
             Last week was missed. Log {weeklyStreak.repairable.sessionsNeeded} sessions this week to restore your streak to {weeklyStreak.repairable.streak} weeks.
@@ -214,9 +216,9 @@ export function QuestsTab({ snapshot, today, currentTargets, nextTargets, onTogg
                 : `${snapshot.wager.stake} GP staked. Hit ${weeklyStreak.goal} sessions this week to get ${snapshot.wager.payout} GP back.`}
           </p>
         ) : weeklyStreak.thisWeekSessions >= weeklyStreak.goal ? (
-          <p className="text-sm text-muted">This week's goal is already met. You can wager again next Monday.</p>
+          <p className="text-sm text-muted">This week's goal is already met. You can wager again next {weekDay}.</p>
         ) : tooLate ? (
-          <p className="text-sm text-muted">Too late this week: a wager needs at least {minLeft} sessions still to go. You can wager again next Monday.</p>
+          <p className="text-sm text-muted">Too late this week: a wager needs at least {minLeft} sessions still to go. You can wager again next {weekDay}.</p>
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Stake">

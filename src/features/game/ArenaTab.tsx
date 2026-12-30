@@ -11,6 +11,7 @@ import { arenaOdds } from './arenaOdds'
 import type { PowerUp } from './heroSeen'
 import { heroSprite, monsterSprite } from './sprites'
 import { formatDate } from './gameUi'
+import { nextWeekDay } from '../week/weekText'
 
 export interface ArenaTabProps {
   snapshot: GameSnapshot
@@ -89,7 +90,7 @@ export function ArenaTab({ snapshot, lastClaim, progress, busy, powerUp, onDismi
             <span className="text-xs text-muted">{Math.min(a.bounty.wins, a.bounty.target)}/{a.bounty.target}</span>
           </div>
           <ProgressBar fraction={a.bounty.wins / a.bounty.target} label="Weekly bounty" />
-          <p className="text-sm text-text">{a.bounty.wins >= a.bounty.target ? 'Done: paid out. A new one starts on Monday.' : `Win ${a.bounty.target} fights this week for ${a.bounty.gp} GP and ${a.bounty.rerollTokens} reroll token${a.bounty.rerollTokens === 1 ? '' : 's'}.`}</p>
+          <p className="text-sm text-text">{a.bounty.wins >= a.bounty.target ? `Done: paid out. A new one starts on ${nextWeekDay(snapshot)}.` : `Win ${a.bounty.target} fights this week for ${a.bounty.gp} GP and ${a.bounty.rerollTokens} reroll token${a.bounty.rerollTokens === 1 ? '' : 's'}.`}</p>
         </Card>
       ) : null}
 

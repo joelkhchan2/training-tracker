@@ -7,14 +7,15 @@ import { ACHIEVEMENTS, achievementReward, type AchievementDef } from './achievem
 import { arenaBounties, energyBalance, gearScore, heroCombat, type EnergyEvent, type HeroCombat, type TrainingCounts } from './arena'
 import { bonusQuestDef, bonusQuestFor } from './bonus'
 import { bodyweightKey, cardioClass, holdKey, hangingCoreKey, isLoadedHang, liftKey, type LiftKey } from './classify'
-import { addDays, dateOf, daysBetween, isFriday13, weekStart, weeksBetween } from './dates'
+import { addDays, dateOf, daysBetween, isFriday13 } from './dates'
 import { levelFromXp, xpToNext, type LevelProgress } from './levels'
 import { currentEquipped, gpMultiplier, makeBonusTimeline, pityStatus, sumBonuses, xpMultiplier, type Bonuses, type PityStatus, type XpCategory } from './loot'
 import { rollD20, seededRng } from './rng'
 import { QUICK_SESSION_MIN_SETS, RULESETS, rulesFor, type EnergyRefill, type Ruleset } from './rules'
 import { computeStats, type CharacterStats } from './stats'
 import { sanitizeInput } from './sanitize'
-import { buildTrainingWeek, missedBefore, weekdayOf, type TrainingWeek } from './trainingWeek'
+import { buildTrainingWeek, missedBefore, type TrainingWeek } from './trainingWeek'
+import { chosenWeekStart, weekCalendar, weekdayOf } from './weeks'
 import { assignWeeklyQuests, type AssignedQuest, type WeekCounter, type WeeklyQuestKey } from './weekly'
 import {
   DAILY_QUEST_KEYS, EQUIP_SLOTS, questTargetsFor, rarityRank,
@@ -126,6 +127,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const { userId, state, today, now } = input
   const bonusAt = makeBonusTimeline(state.equipLog, state.items)
   const nowRules = rulesFor(today)
+  const weeks = weekCalendar(state.questTargetLog)
+  const weekRules = (week: string) => rulesFor(weeks.rulesDate(week))
 
   // ---- index rows
   const setsBySession = groupBy(input.sets, s => s.sessionId)
@@ -203,9 +206,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
   // an idle week earns nothing, and a typo'd year never makes the replay walk centuries. Whether a
   // day was a rest day is decided from session DATES, never from event order.
   const sessionDates = new Set(sessions.filter(s => !loose.has(s.id)).map(s => s.date))
-  const activeWeeks = new Set([...sessionDates].map(weekStart))
-  for (const w of activeWeeks) for (let i = 0; i < 7; i++) {
-    const d = addDays(w, i)
+  const activeWeeks = new Set([...sessionDates].map(weeks.start))
+  for (const w of activeWeeks) for (let d = w, last = weeks.end(w); d <= last; d = addDays(d, 1)) {
     if (d < today) events.push({ type: 'dayEnd', at: `${d}T23:59:59.999Z`, order: 3, id: d, date: d })
   }
   events.sort((a, b) => cmp(a.at, b.at) || a.order - b.order || cmp(a.id, b.id))
@@ -215,18 +217,18 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const stepDaysPerWeek = new Map<string, number>()
   for (const k of questAt.keys()) {
     const [date, key] = k.split('|')
-    const w = weekStart(date)
+    const w = weeks.start(date)
     questsPerWeek.set(w, (questsPerWeek.get(w) ?? 0) + 1)
     if (key === 'steps10k') stepDaysPerWeek.set(w, (stepDaysPerWeek.get(w) ?? 0) + 1)
   }
   const sessionsPerWeek = new Map<string, number>()
   const disciplinesPerWeek = new Map<string, Map<string, number>>()
   for (const s of sessions) {
-    const w = weekStart(s.date)
+    const w = weeks.start(s.date)
     sessionsPerWeek.set(w, (sessionsPerWeek.get(w) ?? 0) + 1)
     // From v2 on, a session saved after its own week was over does not change which quests later weeks
     // drew (with a day of slack for time zones): logging a forgotten workout must never swap a quest.
-    if (rulesFor(s.date).weekly.adaptive && s.savedAt && s.savedAt.slice(0, 10) > addDays(w, 7)) continue
+    if (rulesFor(s.date).weekly.adaptive && s.savedAt && s.savedAt.slice(0, 10) > weeks.shift(w, 1)) continue
     const m = disciplinesPerWeek.get(w) ?? new Map<string, number>()
     m.set(s.discipline, (m.get(s.discipline) ?? 0) + 1)
     disciplinesPerWeek.set(w, m)
@@ -372,22 +374,22 @@ export function computeGame(raw: GameInput): GameSnapshot {
 
   // ---- weekly quests, streak, wagers
   interface WeekState { assigned: AssignedQuest[]; goal: number; counters: Record<WeekCounter, number>; disciplines: Set<string>; done: Set<WeeklyQuestKey> }
-  const weeks = new Map<string, WeekState>()
+  const weekStates = new Map<string, WeekState>()
   const weekOf = (week: string): WeekState => {
-    let w = weeks.get(week)
+    let w = weekStates.get(week)
     if (!w) {
       const goal = goalsFor(state.questTargetLog, week).weeklySessions
-      const previousSessions = [4, 3, 2, 1].map(k => [...(disciplinesPerWeek.get(addDays(week, -7 * k))?.values() ?? [])].reduce((a, b) => a + b, 0))
+      const previousSessions = [4, 3, 2, 1].map(k => [...(disciplinesPerWeek.get(weeks.shift(week, -k))?.values() ?? [])].reduce((a, b) => a + b, 0))
       // A discipline is "yours" with 2+ sessions in the 8 weeks before (one beep test is not a habit).
       const recentCounts = new Map<string, number>()
-      for (let k = 1; k <= 8; k++) for (const [d, n] of disciplinesPerWeek.get(addDays(week, -7 * k)) ?? []) recentCounts.set(d, (recentCounts.get(d) ?? 0) + n)
+      for (let k = 1; k <= 8; k++) for (const [d, n] of disciplinesPerWeek.get(weeks.shift(week, -k)) ?? []) recentCounts.set(d, (recentCounts.get(d) ?? 0) + n)
       const recentDisciplines = new Set([...recentCounts].filter(([, n]) => n >= 2).map(([d]) => d))
-      const prev4 = [4, 3, 2, 1].map(k => addDays(week, -7 * k))
+      const prev4 = [4, 3, 2, 1].map(k => weeks.shift(week, -k))
       const previousDailyQuests = prev4.reduce((n, w) => n + (questsPerWeek.get(w) ?? 0), 0)
       const previousStepDays = prev4.reduce((n, w) => n + (stepDaysPerWeek.get(w) ?? 0), 0)
-      const assigned = assignWeeklyQuests(userId, { week, rules: rulesFor(week), sessionGoal: goal, previousSessions, recentDisciplines, previousDailyQuests, previousStepDays, plannedDays: planFor(week)?.days.length ?? 0 })
+      const assigned = assignWeeklyQuests(userId, { week, rules: weekRules(week), sessionGoal: goal, previousSessions, recentDisciplines, previousDailyQuests, previousStepDays, plannedDays: planFor(week)?.days.length ?? 0 })
       w = { assigned, goal, counters: { sessions: 0, dailyQuests: 0, disciplines: 0, restDays: 0, clears: 0, stepDays: 0, prs: 0, cardioMinutes: 0, hardClimbAttempts: 0, plannedDays: 0, coreSets: 0, muscleGroups: 0, newSends: 0, climbGrades: 0 }, disciplines: new Set(), done: new Set() }
-      weeks.set(week, w)
+      weekStates.set(week, w)
     }
     return w
   }
@@ -395,7 +397,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     if (!amount || !inGame) return
     const w = weekOf(week)
     w.counters[counter] += amount
-    const r = rulesFor(week)
+    const r = weekRules(week)
     for (const q of w.assigned) {
       if (q.counter !== counter || w.done.has(q.key) || w.counters[counter] < q.target) continue
       w.done.add(q.key)
@@ -543,9 +545,9 @@ export function computeGame(raw: GameInput): GameSnapshot {
         add('steps.days10k', 1)
         if (ev.date >= recentFrom) recentStepDays++
         max('steps.streak10k', addToRun(stepRuns, ev.date))
-        bump(weekStart(ev.date), 'stepDays', 1, ev.at)
+        bump(weeks.start(ev.date), 'stepDays', 1, ev.at)
       }
-      const week = weekStart(ev.date)
+      const week = weeks.start(ev.date)
       bump(week, 'dailyQuests', 1, ev.at)
       if (done.size === DAILY_QUEST_KEYS.length) {
         add('quests.dailyClears', 1)
@@ -567,14 +569,14 @@ export function computeGame(raw: GameInput): GameSnapshot {
       add('quests.bonus', 1)
       award(ev.at, r.xp.quest, r.gp.quest, 'quest', `Bonus quest: ${ev.label}`, 'quest', `quest:${ev.id}`)
       energyEarn.push({ at: ev.at, amount: r.energy.perQuest, cap: r.energy.cap })
-      bump(weekStart(ev.date), 'dailyQuests', 1, ev.at)
+      bump(weeks.start(ev.date), 'dailyQuests', 1, ev.at)
       checkAchievements(ev.at)
       continue
     }
 
     if (ev.type === 'dayEnd' && !inGame) continue
     if (ev.type === 'dayEnd') {
-      const wk = weekStart(ev.date)
+      const wk = weeks.start(ev.date)
       if (!sessionDates.has(ev.date) && weekOf(wk).counters.sessions >= 1) bump(wk, 'restDays', 1, ev.at)
       checkAchievements(ev.at)
       continue
@@ -616,7 +618,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     dayDisc.set(s.date, dd)
     if (ddBefore === 1 && dd.size === 2) add('days.multiDiscipline', 1)
 
-    const week = weekStart(s.date)
+    const week = weeks.start(s.date)
     const wk = weekOf(week)
     const tri = (x: Set<string>) => ['strength', 'climbing', 'cardio'].every(d => x.has(d))
     const triBefore = tri(wk.disciplines)
@@ -871,7 +873,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         // Judged by local DATE: a wager counts if placed on or before the day the goal was hit
         // (session timestamps can be coarse or in another time zone).
         if (wager && wager.date <= s.date) {
-          const payout = wager.stake * rulesFor(week).wager.payoutMultiplier
+          const payout = wager.stake * weekRules(week).wager.payoutMultiplier
           credit(at, 'gp', payout, `wager:${week}`)
           wagerOutcome.set(week, 'won')
           add('wagers.won', 1)
@@ -896,7 +898,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
     let when = at
     if (lastHitWeek == null) weekStreak = 1
     else {
-      const missed = weeksBetween(lastHitWeek, w) - 1
+      const missed = weeks.between(lastHitWeek, w) - 1
       if (missed <= 0) weekStreak += 1
       else if (freezesAt(at) >= missed) { credit(at, 'freeze', -missed, `streak:${w}`); weekStreak += 1 }
       else if (missed === 1 && weekStreak > 0 && weekPlusOneTime.has(w)) {
@@ -912,9 +914,9 @@ export function computeGame(raw: GameInput): GameSnapshot {
   }
 
   // ---- weekly arena bounty (game currency only)
-  const bounties = arenaBounties(state.arena.claims)
+  const bounties = arenaBounties(state.arena.claims, weeks)
   for (const b of bounties.met) {
-    const x = rulesFor(b.week).arenaBounty
+    const x = weekRules(b.week).arenaBounty
     if (!x) continue
     credit(b.at, 'gp', x.gp, `bounty:${b.week}`)
     credit(b.at, 'reroll', x.rerollTokens, `bounty:${b.week}`)
@@ -944,14 +946,14 @@ export function computeGame(raw: GameInput): GameSnapshot {
   for (const w of wagersByWeek.values()) {
     const hitDate = weekHitAt.get(w.week)
     if (hitDate && w.date > hitDate && !wagerOutcome.has(w.week)) { credit(w.at, 'gp', w.stake, `wager:${w.week}:void`); wagerOutcome.set(w.week, 'void') }
-    else if (!wagerOutcome.has(w.week) && w.week < weekStart(today)) {
+    else if (!wagerOutcome.has(w.week) && w.week < weeks.start(today)) {
       wagerOutcome.set(w.week, 'lost')
-      feed.push({ at: `${addDays(w.week, 6)}T23:59:59.999Z`, label: `Wager lost: ${w.stake} GP (goal not met)`, xp: 0, gp: -w.stake, kind: 'wager' })
+      feed.push({ at: `${weeks.end(w.week)}T23:59:59.999Z`, label: `Wager lost: ${w.stake} GP (goal not met)`, xp: 0, gp: -w.stake, kind: 'wager' })
     }
   }
 
   // ---- current week / streak
-  const curWeek = weekStart(today)
+  const curWeek = weeks.start(today)
   const total = (c: Currency) => ledger.reduce((s, e) => (e.currency === c ? s + e.amount : s), 0)
   const curGoals = goalsFor(state.questTargetLog, today)
   const curWeekState = weekOf(curWeek)
@@ -959,7 +961,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   let current = 0
   let repairable: GameSnapshot['weeklyStreak']['repairable'] = null
   if (lastHitWeek) {
-    const missed = weeksBetween(lastHitWeek, curWeek) - 1
+    const missed = weeks.between(lastHitWeek, curWeek) - 1
     if (missed <= 0) { alive = true; current = weekStreak }
     else if (total('freeze') >= missed) { alive = true; current = weekStreak }
     else if (missed === 1 && weekStreak > 0) repairable = { streak: weekStreak + 1, sessionsNeeded: curWeekState.goal + 1 }
@@ -992,7 +994,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const curMonth = today.slice(0, 7)
   const curWager = wagersByWeek.get(curWeek)
   const wagerStatus: GameSnapshot['wager'] = curWager
-    ? { stake: curWager.stake, payout: curWager.stake * rulesFor(curWeek).wager.payoutMultiplier, status: wagerOutcome.get(curWeek) ?? 'open' }
+    ? { stake: curWager.stake, payout: curWager.stake * weekRules(curWeek).wager.payoutMultiplier, status: wagerOutcome.get(curWeek) ?? 'open' }
     : null
 
   const level = levelFromXp(totalXp)
@@ -1021,8 +1023,8 @@ export function computeGame(raw: GameInput): GameSnapshot {
   // Ability scores come from REAL lifetime records, including before a new game started.
   const lifeStreak = (() => {
     let n = 0
-    let w = (sessionsPerWeek.get(curWeek) ?? 0) >= curWeekState.goal ? curWeek : addDays(curWeek, -7)
-    while ((sessionsPerWeek.get(w) ?? 0) >= goalsFor(state.questTargetLog, w).weeklySessions) { n++; w = addDays(w, -7) }
+    let w = (sessionsPerWeek.get(curWeek) ?? 0) >= curWeekState.goal ? curWeek : weeks.shift(curWeek, -1)
+    while ((sessionsPerWeek.get(w) ?? 0) >= goalsFor(state.questTargetLog, w).weeklySessions) { n++; w = weeks.shift(w, -1) }
     return n
   })()
   const stats = computeStats({ metrics: life, recentCardioMinutes, recentStepDays, weeklyStreak: lifeStreak })
@@ -1030,13 +1032,13 @@ export function computeGame(raw: GameInput): GameSnapshot {
   const training: TrainingCounts = { strength: metrics['sessions.strength'] ?? 0, climbing: metrics['sessions.climbing'] ?? 0, sessions: metrics['sessions.total'] ?? 0, quests: metrics['quests.completed'] ?? 0 }
   const startOf = (d: string) => `${d > gameStart ? d : gameStart}T00:00:00.000Z`
   const energy = energyBalance(energyEarn, state.arena.claims, RULESETS.flatMap(r => (r.energy.refill ? [{ from: startOf(r.effectiveFrom), refill: r.energy.refill }] : [])), now)
-  const bounty = rulesFor(curWeek).arenaBounty
+  const bounty = weekRules(curWeek).arenaBounty
   const goalSessions = new Map<string, number>()
   for (const [date, list] of sessionsByDate) {
-    const w = weekStart(date)
+    const w = weeks.start(date)
     goalSessions.set(w, (goalSessions.get(w) ?? 0) + Math.min(2, list.filter(s => !loose.has(s.id)).length))
   }
-  const trainingWeek = buildTrainingWeek({ today, sessionDates, planFor, sessionsIn: w => goalSessions.get(w) ?? 0, goalFor: w => goalsFor(state.questTargetLog, w).weeklySessions })
+  const trainingWeek = buildTrainingWeek({ today, weeks, startDay: chosenWeekStart(state.questTargetLog), sessionDates, planFor, sessionsIn: w => goalSessions.get(w) ?? 0, goalFor: w => goalsFor(state.questTargetLog, w).weeklySessions })
 
   return {
     rules: nowRules,
@@ -1063,12 +1065,12 @@ export function computeGame(raw: GameInput): GameSnapshot {
     weeklyStreak: { current, best: metrics['weekly.streak'] ?? 0, thisWeekSessions: curWeekState.counters.sessions, goal: curWeekState.goal, alive, repairable },
     monthly: { month: curMonth, sessions: monthSessions.get(curMonth) ?? 0, goal: monthGoal(curMonth), done: monthsDone.has(curMonth) },
     wager: wagerStatus,
-    goals: { weeklySessions: curWeekState.goal, nextWeeklySessions: goalsFor(state.questTargetLog, addDays(curWeek, 7)).weeklySessions, steps: curGoals.steps },
+    goals: { weeklySessions: curWeekState.goal, nextWeeklySessions: goalsFor(state.questTargetLog, weeks.shift(curWeek, 1)).weeklySessions, steps: curGoals.steps },
     dailyQuests,
     dailyClearStreak: dailyClearAlive,
     bonusQuest,
     weeklyQuests,
-    weeklySlack: rulesFor(curWeek).weekly.clearSlack ?? 0,
+    weeklySlack: weekRules(curWeek).weekly.clearSlack ?? 0,
     trainingWeek,
     stats,
     equipped,
@@ -1122,7 +1124,7 @@ export function metaTimelines(input: GameInput, levelTimes: Record<number, strin
     'arena.maxStage': [],
     'arena.bosses': sortT(s.arena.claims.flatMap(c => c.bosses.map(() => c.at))),
     'arena.wins': [],
-    'arena.bounties': arenaBounties(s.arena.claims).met.map(b => b.at),
+    'arena.bounties': arenaBounties(s.arena.claims, weekCalendar(s.questTargetLog)).met.map(b => b.at),
   }
   // level: index n-1 holds the time level n was reached (level 1 = start).
   const maxLevel = Math.max(1, ...Object.keys(levelTimes).map(Number))

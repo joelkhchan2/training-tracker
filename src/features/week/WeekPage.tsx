@@ -4,14 +4,14 @@ import { AppShell } from '../../components/ui/AppShell'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
 import { useGame, useGameAction } from '../../data/game'
-import { PLAN_NAMES, type GameSnapshot, type TrainingPlan } from '../../domain/game'
+import { PLAN_NAMES, weekdayOf, type GameSnapshot, type TrainingPlan } from '../../domain/game'
 import { cn } from '../../lib/cn'
 import { useAuth } from '../../lib/useAuth'
 import { useToday } from '../../lib/useToday'
 import { errorMessage } from '../game/gameUi'
 import { usePrefs } from '../settings/usePrefs'
 import { WeekDays } from './WeekStrip'
-import { goalRate, planFit, weekText } from './weekText'
+import { goalRate, nextWeekDay, planFit, weekChangeNote, weekText } from './weekText'
 
 /** Your training week: how it is going, which days you mean to train and how many sessions you aim for.
  *  Works the same with the game switched off. */
@@ -37,12 +37,14 @@ function WeekContent({ snapshot, userId, readOnly }: { snapshot: GameSnapshot; u
   const w = snapshot.weeklyStreak
   const tw = snapshot.trainingWeek
   const rate = goalRate(tw.recent)
+  const note = weekChangeNote(tw)
   return (
     <div className="space-y-4">
       <Card className="space-y-3">
         <p className="text-sm text-muted">This week <span className="font-semibold text-text">{w.thisWeekSessions} of {w.goal} sessions</span></p>
         <WeekDays days={tw.days} today={today} />
         <p className="text-sm text-text">{weekText(snapshot, today)}</p>
+        {note ? <p className="text-xs text-muted">{note}</p> : null}
       </Card>
       <PlanForm snapshot={snapshot} userId={userId} readOnly={readOnly} />
       {rate ? (
@@ -63,7 +65,7 @@ function WeekContent({ snapshot, userId, readOnly }: { snapshot: GameSnapshot; u
               )
             })}
           </ul>
-          <p className="text-xs text-muted">Sessions per week, by the Monday it started. Filled: goal reached.</p>
+          <p className="text-xs text-muted">Sessions per week, by the day the week started. Filled: goal reached.</p>
         </Card>
       ) : null}
     </div>
@@ -74,6 +76,8 @@ const dayButton = (on: boolean) => cn('min-h-11 rounded-xl border text-sm', on ?
 
 function PlanForm({ snapshot, userId, readOnly }: { snapshot: GameSnapshot; userId: string | undefined; readOnly: boolean }) {
   const tw = snapshot.trainingWeek
+  /** Weekdays in the order of the user's week. */
+  const order = tw.days.map(d => weekdayOf(d.date))
   const action = useGameAction(userId)
   const gameOn = usePrefs(s => s.gameEnabled)
   const saved: { plan: TrainingPlan; goal: number } = { plan: tw.nextPlan ?? { days: [], backup: null }, goal: snapshot.goals.nextWeeklySessions }
@@ -97,20 +101,20 @@ function PlanForm({ snapshot, userId, readOnly }: { snapshot: GameSnapshot; user
         <p className="text-sm text-muted">Deciding the days ahead of time makes it more likely that you go.</p>
       </div>
       <div className="grid grid-cols-7 gap-1" role="group" aria-label="Training days">
-        {PLAN_NAMES.map((n, i) => (
-          <button key={n} type="button" aria-label={n} aria-pressed={days.includes(i)} disabled={readOnly} onClick={() => toggle(i)} className={dayButton(days.includes(i))}>{n.slice(0, 2)}</button>
+        {order.map(i => (
+          <button key={i} type="button" aria-label={PLAN_NAMES[i]} aria-pressed={days.includes(i)} disabled={readOnly} onClick={() => toggle(i)} className={dayButton(days.includes(i))}>{PLAN_NAMES[i].slice(0, 2)}</button>
         ))}
       </div>
       {suggest ? (
         <button type="button" disabled={readOnly} className="min-h-11 text-left text-sm text-accent underline" onClick={() => { action.reset(); setDraft({ ...draft, days: tw.usual }) }}>
-          Use the days you train most: {tw.usual.map(i => PLAN_NAMES[i].slice(0, 3)).join(', ')}
+          Use the days you train most: {order.filter(i => tw.usual.includes(i)).map(i => PLAN_NAMES[i].slice(0, 3)).join(', ')}
         </button>
       ) : null}
       {days.length > 0 && days.length < 7 ? (
         <div className="space-y-1">
           <h3 className="text-sm font-medium text-text">If you miss one, the backup is</h3>
           <div className="flex flex-wrap gap-1" role="group" aria-label="Backup day">
-            {[null, ...PLAN_NAMES.map((_, i) => i).filter(i => !days.includes(i))].map(i => (
+            {[null, ...order.filter(i => !days.includes(i))].map(i => (
               <button key={i ?? 'none'} type="button" aria-label={i === null ? 'No backup day' : `Backup ${PLAN_NAMES[i]}`} aria-pressed={backup === i} disabled={readOnly}
                 onClick={() => { action.reset(); setDraft({ ...draft, backup: i }) }} className={cn(dayButton(backup === i), 'px-3')}>{i === null ? 'None' : PLAN_NAMES[i].slice(0, 3)}</button>
             ))}
@@ -134,7 +138,7 @@ function PlanForm({ snapshot, userId, readOnly }: { snapshot: GameSnapshot; user
       {action.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(action.error)}</p> : null}
       {action.isSuccess && !changed ? <p role="status" className="text-sm text-accent">Saved.</p> : null}
       <p className="text-xs text-muted">
-        Changed days start tomorrow, a changed goal next Monday.
+        Changed days start tomorrow, a changed goal next {nextWeekDay(snapshot)}.
         {gameOn && snapshot.rules.plan ? ` A planned day gives +${snapshot.rules.plan.xp} XP. So does coming back within ${snapshot.rules.plan.bounceDays} days of one you missed.` : ''}
       </p>
     </Card>

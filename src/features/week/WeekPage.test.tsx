@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { addDays, computeGame, emptyGameState, type GameInput, type TrainingPlan } from '../../domain/game'
+import { addDays, computeGame, emptyGameState, type GameInput, type QuestTargetEntry, type TrainingPlan } from '../../domain/game'
 import { BottomNav } from '../shell/BottomNav'
 import { HeroPage } from '../game/HeroPage'
 import { HeroHomeCard } from '../game/HeroHomeCard'
@@ -23,12 +23,12 @@ vi.mock('../../data/game', () => ({
   useToggleQuest: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
-function game(dates: string[], plan?: TrainingPlan, today = TODAY) {
+function game(dates: string[], plan?: TrainingPlan, today = TODAY, log: QuestTargetEntry[] = plan ? [{ from: '2027-01-01', plan }] : []) {
   const sessions = dates.map((date, i) => ({ id: `s${i}`, discipline: 'strength', date, at: `${date}T15:00:00.000Z`, sessionType: null, bodyWeight: 155, durationMinutes: null }))
   const input: GameInput = {
     userId: 'u', sessions, sets: sessions.map(s => ({ sessionId: s.id, exerciseName: 'Squat', weight: 135, reps: 5, durationSeconds: null, isWarmup: false })),
     climbs: [], cardio: [], seededPrs: [], checkins: [], questCompletions: [],
-    state: { ...emptyGameState(), questTargetLog: plan ? [{ from: '2027-01-01', plan }] : [] }, today, now: `${today}T20:00:00.000Z`,
+    state: { ...emptyGameState(), questTargetLog: log }, today, now: `${today}T20:00:00.000Z`,
   }
   return computeGame(input)
 }
@@ -69,6 +69,22 @@ describe('Your week', () => {
     expect(weekText(game(['2027-02-01'], plan, '2027-02-02'), '2027-02-02')).toBe('Rest day. Next planned: Wednesday.')
     expect(weekText(game([]), TODAY)).toBe("Pick the days you'll train.")
     expect(weekText(game(['2027-02-01', '2027-02-02', TODAY], plan, '2027-02-04'), '2027-02-04')).toBe("This week's goal is met. Next planned: Friday.")
+  })
+  it('puts the days in the order of a week that starts on Sunday', () => {
+    const log: QuestTargetEntry[] = [{ from: '2027-01-01', plan: { days: [0, 6], backup: 2 } }, { from: '2027-01-10', weekStart: 'sunday' }]
+    const s = game(['2027-01-31', '2027-02-02'], undefined, TODAY, log)
+    show(s)
+    wrap(<WeekPage />)
+    const days = screen.getByRole('group', { name: 'Training days' })
+    expect(within(days).getAllByRole('button').map(b => b.textContent)).toEqual(['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'])
+    expect(within(days).getAllByRole('button', { pressed: true }).map(b => b.getAttribute('aria-label'))).toEqual(['Sunday', 'Monday'])
+    expect(s.trainingWeek.days.filter(d => d.trained).map(d => d.date)).toEqual(['2027-01-31', '2027-02-02'])
+    expect(s.weeklyStreak.thisWeekSessions).toBe(2)
+    expect(screen.getByText(/a changed goal next Sunday/)).toBeInTheDocument()
+    expect(screen.queryByText(/stay in their week/)).toBeNull()
+    expect(weekText(s, TODAY)).toBe('Rest day. Next planned: Sunday.')
+    // Sunday comes first: missing Monday is not made up for by the Sunday before it.
+    expect(weekText(game(['2027-01-31'], undefined, TODAY, log), TODAY)).toBe('Monday did not happen, and today is your backup day.')
   })
   it('compares days with the goal', () => {
     expect([planFit(0, 3), planFit(3, 3), planFit(5, 3)]).toEqual(['No plan: any day counts.', '3 days for a goal of 3. A backup day covers a miss.', '5 days for a goal of 3: 2 can slip.'])

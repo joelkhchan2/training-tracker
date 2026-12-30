@@ -6,6 +6,7 @@ import { useAuth } from '../../lib/useAuth'
 import { useProfile, useUpdateDisciplines } from '../../data/profile'
 import { cn } from '../../lib/cn'
 import { usePrefs } from './usePrefs'
+import { WeekStartSetting } from './WeekStartSetting'
 import { THEMES, FONTS, SCALES, fontStack, type ThemeId } from './prefs'
 import { formatElapsed } from '../workout/formatElapsed'
 import type { Discipline } from '../../domain'
@@ -35,7 +36,6 @@ const SYSTEM_OPTION: ThemeOption = { id: 'system', label: 'System', bg: SYSTEM_P
 // Mirrors RestTimerPill's own PRESETS — duplicated rather than imported/exported to keep
 // this Settings-only change scoped to a single file (RestTimerPill.tsx untouched).
 const REST_TIMER_PRESETS = [90, 120, 180, 300]
-const WEEK_START_DAYS = ['monday', 'sunday'] as const
 const WEIGHT_UNITS = ['lb', 'kg'] as const
 
 function ThemeSwatchButton({ option, active, onSelect }: { option: ThemeOption; active: boolean; onSelect: () => void }) {
@@ -77,7 +77,6 @@ export function SettingsPage() {
   const weightUnit = usePrefs(s => s.weightUnit)
   const setWeightUnit = usePrefs(s => s.setWeightUnit)
 
-  const weekStartDay = usePrefs(s => s.weekStartDay)
   const restTimerDefaultSeconds = usePrefs(s => s.restTimerDefaultSeconds)
   const restTimerHaptics = usePrefs(s => s.restTimerHaptics)
   const showRpe = usePrefs(s => s.showRpe)
@@ -86,7 +85,6 @@ export function SettingsPage() {
   const gameSounds = usePrefs(s => s.gameSounds)
   const setGameSounds = usePrefs(s => s.setGameSounds)
   const autoFillSets = usePrefs(s => s.autoFillSets)
-  const setWeekStartDay = usePrefs(s => s.setWeekStartDay)
   const setRestTimerDefaultSeconds = usePrefs(s => s.setRestTimerDefaultSeconds)
   const setRestTimerHaptics = usePrefs(s => s.setRestTimerHaptics)
   const setShowRpe = usePrefs(s => s.setShowRpe)
@@ -237,29 +235,7 @@ export function SettingsPage() {
             </div>
           </div>
 
-          <div className="space-y-2" role="group" aria-label="Week start">
-            <h3 className="text-sm font-medium text-muted">Week start</h3>
-            <div className="flex flex-wrap gap-2">
-              {WEEK_START_DAYS.map((day) => {
-                const active = weekStartDay === day
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setWeekStartDay(day)}
-                    className={cn(
-                      'min-h-[44px] rounded-xl border border-border px-4 py-2 text-sm capitalize text-text transition-colors',
-                      active ? 'border-accent ring-2 ring-accent' : 'hover:border-accent/50',
-                    )}
-                  >
-                    {day}
-                  </button>
-                )
-              })}
-            </div>
-            <p className="text-xs text-muted">Used for weekly summaries when they ship — no effect yet.</p>
-          </div>
+          <WeekStartSetting />
 
           <div className="space-y-2" role="group" aria-label="Rest timer default">
             <h3 className="text-sm font-medium text-muted">Rest timer default</h3>
