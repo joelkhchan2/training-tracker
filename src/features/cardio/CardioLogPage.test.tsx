@@ -53,7 +53,7 @@ describe('CardioLogPage', () => {
     useProfile.mockReturnValue({ data: { enabled_disciplines: ['strength'] }, isLoading: false })
     render(<CardioLogPage />)
     expect(screen.getByText('redirect-to-/')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Activity')).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Activity' })).not.toBeInTheDocument()
   })
 
   it('the in-session "+ Log" button offers Strength and Climbing but not Cardio (current page)', () => {
@@ -75,7 +75,7 @@ describe('CardioLogPage', () => {
 
   it('shows a pace preview once duration and distance are set', () => {
     render(<CardioLogPage />)
-    // Defaults: activity Run, duration 30. Set distance to 5 → 30min/5km = 6:00 /km.
+    // Defaults: activity Run, 30:00. Set distance to 5 → 30min/5km = 6:00 /km.
     fireEvent.change(screen.getByLabelText('Distance (km, optional)'), { target: { value: '5' } })
     expect(screen.getByText('Pace: 6:00 /km')).toBeInTheDocument()
   })
@@ -83,7 +83,7 @@ describe('CardioLogPage', () => {
   it('reveals a custom activity field when Other is chosen', () => {
     render(<CardioLogPage />)
     expect(screen.queryByLabelText('Activity name')).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Activity'), { target: { value: 'Other' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
     expect(screen.getByLabelText('Activity name')).toBeInTheDocument()
   })
 
@@ -93,9 +93,22 @@ describe('CardioLogPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mutate).toHaveBeenCalledTimes(1)
     const [payload] = mutate.mock.calls[0]
-    expect(payload).toMatchObject({ activity: 'Run', durationMinutes: 30, distanceKm: 5.2, notes: null })
+    expect(payload).toMatchObject({ activity: 'Run', durationMinutes: 30, durationSeconds: 1800, distanceKm: 5.2, notes: null })
     expect(typeof payload.clientId).toBe('string')
     expect(payload.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('logs any of the listed activities, with the time to the second', () => {
+    render(<CardioLogPage />)
+    for (const name of ['Run', 'Walk', 'Bike', 'Swim', 'Row', 'Hike', 'Elliptical', 'Stairs', 'Other']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Run' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Swim' }))
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '27' } })
+    fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: '52' } })
+    fireEvent.change(screen.getByLabelText('Distance (km, optional)'), { target: { value: '5' } })
+    expect(screen.getByText('Pace: 5:34 /km')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(mutate.mock.calls[0][0]).toMatchObject({ activity: 'Swim', durationSeconds: 1672, durationMinutes: 28, distanceKm: 5 })
   })
 
   it('reuses the same clientId across repeated saves (idempotent retry)', () => {
@@ -109,7 +122,7 @@ describe('CardioLogPage', () => {
 
   it('blocks save and shows an error when Other is selected but no name is typed', () => {
     render(<CardioLogPage />)
-    fireEvent.change(screen.getByLabelText('Activity'), { target: { value: 'Other' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mutate).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toBeInTheDocument()
@@ -117,7 +130,7 @@ describe('CardioLogPage', () => {
 
   it('blocks save and shows an error when duration is set to 0', () => {
     render(<CardioLogPage />)
-    fireEvent.change(screen.getByLabelText('Duration (min)'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(mutate).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toBeInTheDocument()

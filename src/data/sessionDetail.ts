@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { formatDuration, formatPace, formatWeight, inferInputType, parseVGrade } from '../domain'
+import { cardioSeconds, formatDuration, formatPace, formatWeight, inferInputType, parseVGrade } from '../domain'
 import type { Discipline, WeightUnit } from '../domain'
 import { getSupabase } from './supabase'
 
@@ -39,6 +39,8 @@ export interface CardioSessionDetail {
   activity: string
   distanceKm: number | null
   durationMinutes: number | null
+  /** The exact time; null = only whole minutes are known. */
+  durationSeconds: number | null
   pace: string | null
 }
 
@@ -165,20 +167,20 @@ export function useSessionDetail(sessionId: string | undefined) {
       if (header.discipline === 'cardio') {
         const { data: act, error: aErr } = await supabase
           .from('cardio_activities')
-          .select('activity, distance_km, duration_minutes, notes')
+          .select('activity, distance_km, duration_minutes, duration_seconds, notes')
           .eq('session_id', (s as { id: string }).id)
           .maybeSingle()
         if (aErr) throw aErr
-        const a = (act ?? {}) as { activity?: string; distance_km?: number | null; duration_minutes?: number | null; notes?: string | null }
-        const duration = a.duration_minutes ?? header.durationMinutes
+        const a = (act ?? {}) as { activity?: string; distance_km?: number | null; duration_minutes?: number | null; duration_seconds?: number | null; notes?: string | null }
+        const time = { durationMinutes: a.duration_minutes ?? header.durationMinutes, durationSeconds: a.duration_seconds ?? null }
         const distance = a.distance_km ?? null
         return {
           kind: 'cardio',
           header: { ...header, notes: a.notes ?? header.notes },
           activity: a.activity ?? 'Cardio',
           distanceKm: distance,
-          durationMinutes: duration,
-          pace: formatPace(duration, distance),
+          ...time,
+          pace: formatPace(cardioSeconds(time), distance),
         }
       }
 

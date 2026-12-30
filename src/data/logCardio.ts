@@ -9,7 +9,10 @@ export interface LogCardioInput {
   clientId: string
   date: string
   activity: string
-  durationMinutes: number
+  /** Whole minutes, for older rows' sake. With `durationSeconds` the server derives it instead. */
+  durationMinutes: number | null
+  /** The exact time. Null = only whole minutes are known. */
+  durationSeconds: number | null
   distanceKm: number | null
   notes: string | null
   /** Program-linked advance (from Home's day card). Omitted for ad-hoc tab logs. When present,
@@ -27,12 +30,13 @@ export interface LogCardioInput {
 export function useLogCardio() {
   const queryClient = useQueryClient()
   return useMutation<string, Error, LogCardioInput>({
-    mutationFn: async ({ clientId, date, activity, durationMinutes, distanceKm, notes, nextCursor, lastAdvanceKey, trainingMaxUpdates }) => {
+    mutationFn: async ({ clientId, date, activity, durationMinutes, durationSeconds, distanceKm, notes, nextCursor, lastAdvanceKey, trainingMaxUpdates }) => {
       const params: Record<string, unknown> = {
         p_client_id: clientId,
         p_date: date,
         p_activity: activity,
         p_duration_minutes: durationMinutes,
+        p_duration_seconds: durationSeconds,
         p_distance_km: distanceKm,
         p_notes: notes,
       }
@@ -46,5 +50,31 @@ export function useLogCardio() {
       return data as string
     },
     onSuccess: () => invalidateTraining(queryClient),
+  })
+}
+
+/** Corrects a saved cardio session: activity, time, distance and date in one step. It is the same save
+ *  under the session's own idempotency key, so the row is replaced, never duplicated, and the program
+ *  is left alone. */
+export function useUpdateCardio() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, Omit<LogCardioInput, 'clientId' | 'nextCursor' | 'lastAdvanceKey' | 'trainingMaxUpdates'> & { sessionId: string }>({
+    mutationFn: async ({ sessionId, date, activity, durationMinutes, durationSeconds, distanceKm, notes }) => {
+      const sb = getSupabase()
+      const { data, error } = await sb.from('sessions').select('client_id').eq('id', sessionId).maybeSingle()
+      if (error) throw error
+      if (!data) throw new Error('Session not found')
+      const { error: saveError } = await sb.rpc('log_cardio', {
+        p_client_id: (data as { client_id: string }).client_id,
+        p_date: date,
+        p_activity: activity,
+        p_duration_minutes: durationMinutes,
+        p_duration_seconds: durationSeconds,
+        p_distance_km: distanceKm,
+        p_notes: notes,
+      })
+      if (saveError) throw saveError
+    },
+    onSettled: () => invalidateTraining(queryClient),
   })
 }

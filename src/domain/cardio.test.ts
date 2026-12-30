@@ -1,30 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { formatPace } from './cardio'
+import { cardioSeconds, formatCardioTime, formatPace } from './cardio'
 
 describe('formatPace', () => {
-  it('formats minutes+km as m:ss per km, rounded to whole seconds', () => {
-    expect(formatPace(32, 5.2)).toBe('6:09') // 1920s / 5.2km = 369.2 → 369s → 6:09
+  it('formats a time and a distance as m:ss per km, rounded to whole seconds', () => {
+    expect(formatPace(1920, 5.2)).toBe('6:09')
+    expect(formatPace(240, 5)).toBe('0:48') // zero-pads the seconds
+    expect(formatPace(600, 5)).toBe('2:00')
+    expect(formatPace(27 * 60 + 52, 5)).toBe('5:34')
   })
 
-  it('zero-pads the seconds', () => {
-    expect(formatPace(4, 5)).toBe('0:48') // 240s / 5km = 48s → 0:48
+  it('is null without a time or a distance', () => {
+    for (const km of [0, null, undefined]) expect(formatPace(1800, km)).toBeNull()
+    for (const s of [0, null, undefined]) expect(formatPace(s, 5)).toBeNull()
+  })
+})
+
+describe('cardio time', () => {
+  it('uses the exact seconds when there are any, else the whole minutes', () => {
+    expect(cardioSeconds({ durationMinutes: 28, durationSeconds: 1672 })).toBe(1672)
+    expect(cardioSeconds({ durationMinutes: 28 })).toBe(1680)
+    expect(cardioSeconds({ durationMinutes: null, durationSeconds: null })).toBeNull()
   })
 
-  it('handles clean whole-minute paces', () => {
-    expect(formatPace(10, 5)).toBe('2:00') // 600s / 5km = 120s → 2:00
-  })
-
-  it('returns null when distance is zero', () => {
-    expect(formatPace(30, 0)).toBeNull()
-  })
-
-  it('returns null when distance is null/undefined', () => {
-    expect(formatPace(30, null)).toBeNull()
-    expect(formatPace(30, undefined)).toBeNull()
-  })
-
-  it('returns null when duration is null/undefined', () => {
-    expect(formatPace(null, 5)).toBeNull()
-    expect(formatPace(undefined, 5)).toBeNull()
+  it('shows an exact time as a clock and a whole-minute row as minutes', () => {
+    expect(formatCardioTime({ durationMinutes: 28, durationSeconds: 1672 })).toBe('27:52')
+    expect(formatCardioTime({ durationMinutes: 66, durationSeconds: 3930 })).toBe('1:05:30')
+    expect(formatCardioTime({ durationMinutes: 28, durationSeconds: null })).toBe('28 min')
+    expect(formatCardioTime({ durationMinutes: null })).toBeNull()
   })
 })

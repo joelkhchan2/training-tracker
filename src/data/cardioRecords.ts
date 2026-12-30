@@ -1,70 +1,35 @@
+import { cardioSeconds, type CardioTime } from '../domain'
+
 export interface CardioRecord {
   activity: string
-  bestDistanceKm: number                 // 0 = none
-  bestDurationMinutes: number            // 0 = none
-  bestPaceDurationMinutes: number | null // paired with bestPaceDistanceKm; null = no valid pace row
-  bestPaceDistanceKm: number | null
+  bestDistanceKm: number // 0 = none
+  /** The longest time, as recorded (exact or whole minutes). Null = none. */
+  longest: CardioTime | null
+  /** The fastest seconds per kilometre. Null = no activity with both a time and a distance. */
+  bestPaceSeconds: number | null
 }
 
-export interface LiveCardioRow {
+export interface LiveCardioRow extends CardioTime {
   activity: string
-  durationMinutes: number | null
   distanceKm: number | null
 }
 
-interface CardioAcc {
-  activity: string
-  bestDistanceKm: number
-  bestDurationMinutes: number
-  bestPaceSecondsPerKm: number | null
-  bestPaceDurationMinutes: number | null
-  bestPaceDistanceKm: number | null
-}
-
-/** Pure: per-activity cardio records from every logged activity. Each field is independently
- *  "unset": an activity with only duration logged still produces a duration PR with no
- *  distance/pace. Best pace only considers rows where BOTH distance_km > 0 AND
- *  duration_minutes > 0 — formatPace only guards distance, so a duration_minutes: 0 row must be
- *  excluded here or it would wrongly compute and win a 0:00 pace. Sorted by bestDistanceKm desc. */
+/** Pure: per-activity cardio records from every logged activity. Each field is on its own: an activity
+ *  with only a time still has a longest time and no distance or pace. Sorted by distance, longest first. */
 export function buildCardioRecords(rows: LiveCardioRow[]): CardioRecord[] {
-  const acc = new Map<string, CardioAcc>()
+  const acc = new Map<string, CardioRecord>()
   for (const r of rows) {
     if (!r.activity) continue
-    let a = acc.get(r.activity)
-    if (!a) {
-      a = {
-        activity: r.activity,
-        bestDistanceKm: 0,
-        bestDurationMinutes: 0,
-        bestPaceSecondsPerKm: null,
-        bestPaceDurationMinutes: null,
-        bestPaceDistanceKm: null,
-      }
-      acc.set(r.activity, a)
-    }
-    if (r.distanceKm != null && r.distanceKm > a.bestDistanceKm) a.bestDistanceKm = r.distanceKm
-    if (r.durationMinutes != null && r.durationMinutes > a.bestDurationMinutes) a.bestDurationMinutes = r.durationMinutes
-    if (r.distanceKm != null && r.distanceKm > 0 && r.durationMinutes != null && r.durationMinutes > 0) {
-      const secondsPerKm = (r.durationMinutes * 60) / r.distanceKm
-      if (a.bestPaceSecondsPerKm == null || secondsPerKm < a.bestPaceSecondsPerKm) {
-        a.bestPaceSecondsPerKm = secondsPerKm
-        a.bestPaceDurationMinutes = r.durationMinutes
-        a.bestPaceDistanceKm = r.distanceKm
-      }
-    }
+    const a = acc.get(r.activity) ?? { activity: r.activity, bestDistanceKm: 0, longest: null, bestPaceSeconds: null }
+    acc.set(r.activity, a)
+    const km = r.distanceKm ?? 0
+    const seconds = cardioSeconds(r) ?? 0
+    if (km > a.bestDistanceKm) a.bestDistanceKm = km
+    if (seconds > ((a.longest && cardioSeconds(a.longest)) || 0)) a.longest = { durationMinutes: r.durationMinutes, durationSeconds: r.durationSeconds }
+    // A missing time must not win as a 0:00 pace.
+    if (km > 0 && seconds > 0 && (a.bestPaceSeconds == null || seconds / km < a.bestPaceSeconds)) a.bestPaceSeconds = seconds / km
   }
-
-  const out: CardioRecord[] = []
-  for (const a of acc.values()) {
-    if (a.bestDistanceKm <= 0 && a.bestDurationMinutes <= 0 && a.bestPaceDurationMinutes == null) continue // nothing recorded
-    out.push({
-      activity: a.activity,
-      bestDistanceKm: a.bestDistanceKm,
-      bestDurationMinutes: a.bestDurationMinutes,
-      bestPaceDurationMinutes: a.bestPaceDurationMinutes,
-      bestPaceDistanceKm: a.bestPaceDistanceKm,
-    })
-  }
-  out.sort((x, y) => y.bestDistanceKm - x.bestDistanceKm)
-  return out
+  return [...acc.values()]
+    .filter(a => a.bestDistanceKm > 0 || a.longest)
+    .sort((x, y) => y.bestDistanceKm - x.bestDistanceKm)
 }

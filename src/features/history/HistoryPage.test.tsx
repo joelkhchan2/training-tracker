@@ -43,7 +43,7 @@ describe('HistoryPage', () => {
     useSessionHistory.mockReturnValue({
       isLoading: false,
       data: [
-        { kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, distanceKm: 5.2, pace: '6:09' },
+        { kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09' },
         { kind: 'strength', id: 's2', date: '2026-07-20', label: 'Gym A', setCount: 12 },
       ],
     })
@@ -57,7 +57,7 @@ describe('HistoryPage', () => {
   it('rounds a long-decimal distance to at most 2 places', () => {
     useSessionHistory.mockReturnValue({
       isLoading: false,
-      data: [{ kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, distanceKm: 5.234567, pace: '6:09' }],
+      data: [{ kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.234567, pace: '6:09' }],
     })
     render(<HistoryPage />)
     expect(screen.getByText(/5\.23 km/)).toBeInTheDocument()
@@ -66,7 +66,7 @@ describe('HistoryPage', () => {
   it('navigates to the session detail route when a row is clicked', () => {
     useSessionHistory.mockReturnValue({
       isLoading: false,
-      data: [{ kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, distanceKm: 5.2, pace: '6:09' }],
+      data: [{ kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09' }],
     })
     render(<HistoryPage />)
     fireEvent.click(screen.getByText('Run'))
@@ -77,7 +77,7 @@ describe('HistoryPage', () => {
     useSessionHistory.mockReturnValue({
       isLoading: false,
       data: [
-        { kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, distanceKm: 5.2, pace: '6:09' },
+        { kind: 'cardio', id: 's1', date: '2026-07-21', activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09' },
         { kind: 'strength', id: 's2', date: '2026-07-20', label: 'Gym A', setCount: 12 },
       ],
     })

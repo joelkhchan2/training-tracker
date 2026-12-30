@@ -2,15 +2,15 @@ import { useMemo, useState } from 'react'
 import { Card } from '../../components/ui/Card'
 import type { Training } from '../../data/training'
 import type { CardioRecord } from '../../data/cardioRecords'
-import { formatDay, formatPace, MUSCLE_GROUPS } from '../../domain'
+import { formatCardioTime, formatDay, formatPace, MUSCLE_GROUPS } from '../../domain'
 import { ExerciseRow } from './ExerciseRow'
 
 type Sort = 'trained' | 'newest' | 'name'
 const FIELD = 'min-h-[44px] rounded-xl border border-border bg-transparent px-3 py-2 text-sm text-text'
 
 function CardioRecordCard({ r }: { r: CardioRecord }) {
-  const pace = r.bestPaceDurationMinutes != null && r.bestPaceDistanceKm != null ? formatPace(r.bestPaceDurationMinutes, r.bestPaceDistanceKm) : null
-  const detail = [r.bestDistanceKm > 0 ? `${r.bestDistanceKm} km` : null, pace ? `${pace} /km` : null, r.bestDurationMinutes > 0 ? `${r.bestDurationMinutes} min` : null].filter(Boolean).join('  ·  ')
+  const pace = formatPace(r.bestPaceSeconds, 1)
+  const detail = [r.bestDistanceKm > 0 ? `${r.bestDistanceKm} km` : null, pace ? `${pace} /km` : null, r.longest ? formatCardioTime(r.longest) : null].filter(Boolean).join('  ·  ')
   return (
     <Card>
       <p className="font-medium text-text">{r.activity}</p>

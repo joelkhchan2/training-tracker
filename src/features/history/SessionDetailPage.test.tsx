@@ -4,7 +4,7 @@ import { SessionDetailPage } from './SessionDetailPage'
 import { usePrefs } from '../settings/usePrefs'
 
 const { useSessionDetail } = vi.hoisted(() => ({ useSessionDetail: vi.fn() }))
-const { useDeleteSession, updateMutate } = vi.hoisted(() => ({ useDeleteSession: vi.fn(), updateMutate: vi.fn() }))
+const { useDeleteSession, updateMutate, updateCardio } = vi.hoisted(() => ({ updateCardio: vi.fn(), useDeleteSession: vi.fn(), updateMutate: vi.fn() }))
 const { useTraining } = vi.hoisted(() => ({ useTraining: vi.fn(() => ({ training: null as unknown })) }))
 const nav = vi.fn()
 
@@ -14,6 +14,7 @@ vi.mock('../../data/sessionDetail', async () => {
   const actual = await vi.importActual<typeof import('../../data/sessionDetail')>('../../data/sessionDetail')
   return { ...actual, useSessionDetail }
 })
+vi.mock('../../data/logCardio', () => ({ useUpdateCardio: () => ({ mutate: updateCardio, isPending: false }) }))
 vi.mock('../../data/sessionHistory', () => ({ useDeleteSession, useUpdateSession: () => ({ mutate: updateMutate, isPending: false }) }))
 vi.mock('react-router-dom', () => ({
   useNavigate: () => nav,
@@ -37,6 +38,7 @@ const header = {
 beforeEach(() => {
   mutate.mockReset()
   updateMutate.mockReset()
+  updateCardio.mockReset()
   nav.mockReset()
   useSessionDetail.mockReset()
   useDeleteSession.mockReturnValue({ mutate, isPending: false })
@@ -136,6 +138,7 @@ describe('SessionDetailPage', () => {
         activity: 'Run',
         distanceKm: 5,
         durationMinutes: 30,
+        durationSeconds: null,
         pace: '6:00',
       },
       isLoading: false,
@@ -168,6 +171,39 @@ describe('SessionDetailPage', () => {
     render(<SessionDetailPage />)
     expect(screen.getByText('V5 · 2 sent / 8 tried')).toBeInTheDocument()
     expect(screen.getByText(/3 sends · 9 attempts/)).toBeInTheDocument()
+  })
+})
+
+describe('SessionDetailPage — correcting cardio', () => {
+  const run = { kind: 'cardio', header: { ...header, discipline: 'cardio', date: '2026-07-30', durationMinutes: 28, notes: 'easy' }, activity: 'Run', distanceKm: 5, durationMinutes: 28, durationSeconds: null, pace: '5:36' }
+  const open = (data: object) => {
+    useSessionDetail.mockReturnValue({ data, isLoading: false })
+    render(<SessionDetailPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit activity, time or distance' }))
+  }
+
+  it('sets the exact time of a run saved in whole minutes', () => {
+    open(run)
+    expect(screen.getByLabelText('Minutes')).toHaveValue('28')
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '27' } })
+    fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: '52' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(updateCardio.mock.calls[0][0]).toEqual({ sessionId: 's1', date: '2026-07-30', activity: 'Run', durationMinutes: null, durationSeconds: 1672, distanceKm: 5, notes: 'easy' })
+  })
+
+  it('keeps an untouched time as it was, also one that was never recorded, and a custom name', () => {
+    open({ ...run, activity: 'Beep test', distanceKm: null, durationMinutes: null, pace: null })
+    expect(screen.getByLabelText('Activity name')).toHaveValue('Beep test')
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-07-29' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(updateCardio.mock.calls[0][0]).toMatchObject({ date: '2026-07-29', activity: 'Beep test', durationMinutes: null, durationSeconds: null, distanceKm: null })
+  })
+
+  it('shows the exact time once, not also the rounded minutes', () => {
+    useSessionDetail.mockReturnValue({ data: { ...run, durationSeconds: 1672, pace: '5:34' }, isLoading: false })
+    render(<SessionDetailPage />)
+    expect(screen.getByText('5 km · 27:52 · 5:34 /km')).toBeInTheDocument()
+    expect(screen.queryByText(/28 min/)).not.toBeInTheDocument()
   })
 })
 
