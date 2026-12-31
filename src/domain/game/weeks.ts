@@ -45,7 +45,7 @@ export function weekCalendar(log: readonly QuestTargetEntry[]): WeekCalendar {
     day = e.weekStart
     changes.push({ from: e.from, day })
   }
-  const start = (date: string): string => {
+  const find = (date: string): string => {
     if (changes.length === 0) return weekStart(date)
     const next = changes.findIndex(c => c.from > date)
     const cur = changes[(next < 0 ? changes.length : next) - 1]
@@ -53,6 +53,13 @@ export function weekCalendar(log: readonly QuestTargetEntry[]): WeekCalendar {
     // A day or two left over before the change belongs to the week before it.
     const leftover = next >= 0 && daysBetween(first, changes[next].from) < 4 && first !== cur?.from
     return leftover ? addDays(first, -7) : first
+  }
+  // A replay asks for the same few thousand dates many times over.
+  const known = new Map<string, string>()
+  const start = (date: string): string => {
+    let week = known.get(date)
+    if (week === undefined) known.set(date, week = find(date))
+    return week
   }
   // Weeks are 6 to 8 days long and drift by at most one day, so the middle of a week finds it.
   const shift = (week: string, n: number) => start(addDays(week, 7 * n + 3))

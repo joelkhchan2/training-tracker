@@ -16,7 +16,7 @@ import { exercisePath } from '../progress/progressFormat'
 import { usePrefs } from '../settings/usePrefs'
 import { CardioFields } from '../cardio/CardioFields'
 import { activityName, cardioFormFor, isCardioFormValid } from '../cardio/cardioForm'
-import { cardioSeconds, exerciseKey, formatCardioTime, formatDay, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
+import { cardioSeconds, exerciseKey, formatCardioTime, formatDay, formatDistance, formatWeight, isLoggableDate, newProblemShare } from '../../domain'
 
 function HeaderCard({ header }: { header: SessionHeader }) {
   const unit = usePrefs(s => s.weightUnit)
@@ -121,9 +121,9 @@ function Body({ detail, sessionId, training }: { detail: SessionDetail; sessionI
   }
   if (detail.kind === 'cardio') {
     const line = [
-      detail.distanceKm != null ? `${Number(detail.distanceKm.toFixed(2))} km` : null,
+      formatDistance(detail.activity, detail.distanceKm),
       formatCardioTime(detail),
-      detail.pace ? `${detail.pace} /km` : null,
+      detail.pace,
     ].filter(Boolean).join(' · ')
     return (
       <Card>

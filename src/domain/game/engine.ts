@@ -1,4 +1,5 @@
 import { epley1RM, round1 } from '../oneRepMax'
+import { formatDistance } from '../cardio'
 import { newProblemShare, parseVGrade } from '../climbing'
 import { strengthLevel } from '../strengthStandards'
 import { muscleGroupFor } from '../volume'
@@ -825,7 +826,7 @@ export function computeGame(raw: GameInput): GameSnapshot {
         if (km > 0) {
           const prev = life[`${k}.longestKm`] ?? 0
           if (prev > 0 && km > prev && k !== 'other') {
-            awardPr(week, at, s.date, r, 'cardio', `PR: longest ${k} (${Math.round(km * 10) / 10} km)`, `pr:${s.id}:${k}`)
+            awardPr(week, at, s.date, r, 'cardio', `PR: longest ${k} (${formatDistance(c.activity, km)})`, `pr:${s.id}:${k}`)
           }
           add(`${k}.km`, km)
           max(`${k}.longestKm`, km)

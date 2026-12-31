@@ -69,7 +69,7 @@ describe('useSessionDetail', () => {
     const d = result.current.data as { kind: string; activity: string; pace: string | null }
     expect(d.kind).toBe('cardio')
     expect(d.activity).toBe('Run')
-    expect(d.pace).toBe('6:00')
+    expect(d.pace).toBe('6:00 /km')
   })
 
   it('shapes a climbing session highest-first', async () => {
