@@ -139,7 +139,7 @@ describe('SessionDetailPage', () => {
         distanceKm: 5,
         durationMinutes: 30,
         durationSeconds: null,
-        pace: '6:00',
+        pace: '6:00 /km',
       },
       isLoading: false,
     })
@@ -175,7 +175,7 @@ describe('SessionDetailPage', () => {
 })
 
 describe('SessionDetailPage — correcting cardio', () => {
-  const run = { kind: 'cardio', header: { ...header, discipline: 'cardio', date: '2026-07-30', durationMinutes: 28, notes: 'easy' }, activity: 'Run', distanceKm: 5, durationMinutes: 28, durationSeconds: null, pace: '5:36' }
+  const run = { kind: 'cardio', header: { ...header, discipline: 'cardio', date: '2026-07-30', durationMinutes: 28, notes: 'easy' }, activity: 'Run', distanceKm: 5, durationMinutes: 28, durationSeconds: null, pace: '5:36 /km' }
   const open = (data: object) => {
     useSessionDetail.mockReturnValue({ data, isLoading: false })
     render(<SessionDetailPage />)
@@ -200,7 +200,7 @@ describe('SessionDetailPage — correcting cardio', () => {
   })
 
   it('shows the exact time once, not also the rounded minutes', () => {
-    useSessionDetail.mockReturnValue({ data: { ...run, durationSeconds: 1672, pace: '5:34' }, isLoading: false })
+    useSessionDetail.mockReturnValue({ data: { ...run, durationSeconds: 1672, pace: '5:34 /km' }, isLoading: false })
     render(<SessionDetailPage />)
     expect(screen.getByText('5 km · 27:52 · 5:34 /km')).toBeInTheDocument()
     expect(screen.queryByText(/28 min/)).not.toBeInTheDocument()

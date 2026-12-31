@@ -105,10 +105,22 @@ describe('CardioLogPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Swim' }))
     fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '27' } })
     fireEvent.change(screen.getByLabelText('Seconds'), { target: { value: '52' } })
-    fireEvent.change(screen.getByLabelText('Distance (km, optional)'), { target: { value: '5' } })
-    expect(screen.getByText('Pace: 5:34 /km')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Distance (m, optional)'), { target: { value: '1500' } })
+    expect(screen.getByText('Pace: 1:51 /100 m')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(mutate.mock.calls[0][0]).toMatchObject({ activity: 'Swim', durationSeconds: 1672, durationMinutes: 28, distanceKm: 5 })
+    expect(mutate.mock.calls[0][0]).toMatchObject({ activity: 'Swim', durationSeconds: 1672, durationMinutes: 28, distanceKm: 1.5 })
+  })
+
+  it('keeps the distance when the activity changes, in the units of the new one', () => {
+    render(<CardioLogPage />)
+    fireEvent.click(screen.getByRole('button', { name: 'Row' }))
+    fireEvent.change(screen.getByLabelText('Distance (m, optional)'), { target: { value: '7500' } })
+    expect(screen.getByText('Pace: 2:00 /500 m')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Bike' }))
+    expect(screen.getByLabelText('Distance (km, optional)')).toHaveValue('7.5')
+    expect(screen.getByText('Speed: 15.0 km/h')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(screen.getByText('Pace: 4:00 /km')).toBeInTheDocument()
   })
 
   it('reuses the same clientId across repeated saves (idempotent retry)', () => {

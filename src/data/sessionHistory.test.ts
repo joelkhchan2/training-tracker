@@ -13,14 +13,14 @@ describe('buildHistoryRows', () => {
     const [row] = buildHistoryRows(sessions.slice(0, 1), cardio, new Map())
     expect(row).toEqual({
       kind: 'cardio', id: 's-cardio', date: '2026-07-21',
-      activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09',
+      activity: 'Run', durationMinutes: 32, durationSeconds: null, distanceKm: 5.2, pace: '6:09 /km',
     })
   })
 
   it('works out the pace from the exact time when there is one', () => {
     const cardio = new Map([['s-cardio', { activity: 'Run', duration_minutes: 28, duration_seconds: 1672, distance_km: 5 }]])
     const [row] = buildHistoryRows(sessions.slice(0, 1), cardio, new Map())
-    expect(row).toMatchObject({ durationSeconds: 1672, pace: '5:34' })
+    expect(row).toMatchObject({ durationSeconds: 1672, pace: '5:34 /km' })
   })
 
   it('cardio row has null pace when distance is absent', () => {

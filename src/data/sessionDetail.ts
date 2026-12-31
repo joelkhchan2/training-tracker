@@ -180,7 +180,7 @@ export function useSessionDetail(sessionId: string | undefined) {
           activity: a.activity ?? 'Cardio',
           distanceKm: distance,
           ...time,
-          pace: formatPace(cardioSeconds(time), distance),
+          pace: formatPace(a.activity ?? 'Cardio', cardioSeconds(time), distance),
         }
       }
 

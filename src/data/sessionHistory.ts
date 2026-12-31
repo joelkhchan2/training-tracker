@@ -76,7 +76,7 @@ export function buildHistoryRows(
         activity: act?.activity ?? 'Cardio',
         ...time,
         distanceKm: distance,
-        pace: formatPace(cardioSeconds(time), distance),
+        pace: formatPace(act?.activity ?? 'Cardio', cardioSeconds(time), distance),
       })
     } else if (s.discipline === 'strength') {
       rows.push({

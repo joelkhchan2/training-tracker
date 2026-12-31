@@ -7,6 +7,7 @@ export interface CardioForm {
   choice: string
   custom: string
   seconds: number
+  /** Kilometres, whatever unit the field shows. */
   distance: number
 }
 
